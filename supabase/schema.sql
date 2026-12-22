@@ -1,0 +1,292 @@
+-- Trichy Jain Community directory: database.
+-- Run once in a fresh Supabase project (SQL editor), then see README for adding an admin.
+--
+-- Privacy model: no table can be read or written directly by anybody through the API.
+-- Everything goes through the functions below:
+--   family_open / family_submit : one family, needs its private link AND surname + last 4 digits of mobile
+--   family_register             : write-only, needs the joining code
+--   admin_*                     : only signed-in users listed in the admins table
+
+create table admins (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+
+create table settings (
+  id int primary key default 1 check (id = 1),
+  community text not null default 'Trichy Jain Community',
+  join_code text not null default replace(gen_random_uuid()::text, '-', ''),
+  message text not null default
+'Jai Jinendra {name}
+
+We are updating the {community} records. Please open your private link, check your family''s details, correct or add anything needed, and press Submit:
+{link}
+
+Your reference number is {ref}. This link is only for your family, so please do not forward it.'
+);
+insert into settings default values;
+
+create table households (
+  id uuid primary key default gen_random_uuid(),
+  ref_no int generated always as identity unique,
+  token text not null unique default replace(gen_random_uuid()::text, '-', ''),
+  status text not null default 'new' check (status in ('new','sent','submitted','verified')),
+  data jsonb,            -- approved details
+  pending jsonb,         -- what the family sent, waiting for approval
+  legacy jsonb,          -- original row(s) from the old Excel, seen by admins only
+  sent_at timestamptz,
+  submitted_at timestamptz,
+  verified_at timestamptz,
+  fails int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table revisions (
+  id bigint generated always as identity primary key,
+  household_id uuid not null references households(id) on delete cascade,
+  at timestamptz not null default now(),
+  by_admin uuid,         -- null = sent by the family
+  data jsonb not null
+);
+create index on revisions (household_id);
+
+alter table admins enable row level security;
+alter table settings enable row level security;
+alter table households enable row level security;
+alter table revisions enable row level security;
+revoke all on admins, settings, households, revisions from public, anon, authenticated;
+
+-- ---------- helpers ----------
+
+create function _pick(src jsonb, keys text[]) returns jsonb
+language sql immutable set search_path = public as $$
+  select coalesce(jsonb_object_agg(k, left(btrim(coalesce(src ->> k, '')), 150)), '{}')
+  from unnest(keys) k
+$$;
+
+-- Keeps only known fields, trims them, and refuses nonsense.
+create function _clean(d jsonb) returns jsonb
+language plpgsql stable set search_path = public as $$
+declare m jsonb; ms jsonb := '[]'; f text;
+begin
+  if d is null or jsonb_typeof(d) <> 'object' or jsonb_typeof(d -> 'members') is distinct from 'array' then
+    raise exception 'Details are missing';
+  end if;
+  if jsonb_array_length(d -> 'members') not between 1 and 40 then
+    raise exception 'Please enter between 1 and 40 family members';
+  end if;
+  for m in select value from jsonb_array_elements(d -> 'members') loop
+    m := _pick(m, array['name','surname','relation','relative_name','gender','marital_status',
+                        'dob','anniversary','blood_group','mobile','whatsapp','email']);
+    if m ->> 'name' = '' then raise exception 'Every family member needs a name'; end if;
+    foreach f in array array['dob','anniversary'] loop
+      if m ->> f <> '' then
+        if m ->> f !~ '^\d{4}-\d{2}-\d{2}$' or (m ->> f)::date > current_date + 1 then
+          raise exception 'Please check the dates for %', m ->> 'name';
+        end if;
+      end if;
+    end loop;
+    ms := ms || jsonb_build_array(m);
+  end loop;
+  return jsonb_build_object(
+    'family', _pick(coalesce(d -> 'family', '{}'), array['sampradaya','native_place','native_state',
+        'address1','address2','address3','city','pincode','landline']),
+    'members', ms);
+end $$;
+
+create function _norm(t text) returns text language sql immutable set search_path = public as $$
+  select left(regexp_replace(lower(coalesce(t, '')), '[^[:alpha:]]', '', 'g'), 3)
+$$;
+
+-- Surname is compared on its first 3 letters so Chordia / Choradia both work.
+create function _matches(h households, p_surname text, p_last4 text) returns boolean
+language plpgsql stable set search_path = public as $$
+declare ok_name boolean; has_num boolean; ok_num boolean;
+begin
+  if length(_norm(p_surname)) < 2 then return false; end if;
+  with m as (
+    select x from jsonb_array_elements(coalesce(h.data -> 'members', '[]') || coalesce(h.pending -> 'members', '[]')) x
+  ), names as (
+    select _norm(w) n from m,
+      regexp_split_to_table(case when x ->> 'surname' <> '' then x ->> 'surname' else x ->> 'name' end, '[\s.]+') w
+  ), nums as (
+    select right(regexp_replace(v, '\D', '', 'g'), 4) n
+    from m, unnest(array[x ->> 'mobile', x ->> 'whatsapp']) v
+    where length(regexp_replace(v, '\D', '', 'g')) >= 10
+  )
+  select exists (select 1 from names where n = _norm(p_surname)),
+         exists (select 1 from nums),
+         exists (select 1 from nums where n = regexp_replace(coalesce(p_last4, ''), '\D', '', 'g'))
+    into ok_name, has_num, ok_num;
+  return ok_name and (ok_num or not has_num);
+end $$;
+
+-- Returns a problem as {state: ...}, or null when the visitor may proceed.
+-- Problems are returned, not raised, so that the failed-attempt counter is saved.
+create function _gate(p_token text, p_surname text, p_last4 text) returns jsonb
+language plpgsql set search_path = public as $$
+declare h households;
+begin
+  select * into h from households where token = p_token for update;
+  if not found then return jsonb_build_object('state', 'invalid'); end if;
+  if h.locked_until > now() then return jsonb_build_object('state', 'locked'); end if;
+  if _matches(h, p_surname, p_last4) then
+    update households set fails = 0, locked_until = null where id = h.id;
+    return null;
+  end if;
+  update households set
+    locked_until = case when fails + 1 >= 5 then now() + interval '30 minutes' end,
+    fails = case when fails + 1 >= 5 then 0 else fails + 1 end
+  where id = h.id;
+  return jsonb_build_object('state', case when h.fails + 1 >= 5 then 'locked' else 'wrong' end);
+end $$;
+
+-- ---------- for families ----------
+
+create function family_open(p_token text, p_surname text, p_last4 text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare g jsonb := _gate(p_token, p_surname, p_last4); h households;
+begin
+  if g is not null then return g; end if;
+  select * into h from households where token = p_token;
+  return jsonb_build_object('state', 'ok', 'ref', h.ref_no, 'status', h.status, 'data', coalesce(h.pending, h.data));
+end $$;
+
+create function family_submit(p_token text, p_surname text, p_last4 text, p_data jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare g jsonb := _gate(p_token, p_surname, p_last4); d jsonb; h households;
+begin
+  if g is not null then return g; end if;
+  d := _clean(p_data);
+  update households set pending = d, status = 'submitted', submitted_at = clock_timestamp()
+    where token = p_token returning * into h;
+  insert into revisions (household_id, data) values (h.id, d);
+  return jsonb_build_object('state', 'ok', 'ref', h.ref_no);
+end $$;
+
+create function family_register(p_code text, p_data jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d jsonb; h households;
+begin
+  if not exists (select 1 from settings where join_code = p_code) then
+    return jsonb_build_object('state', 'invalid');
+  end if;
+  if (select count(*) from households where created_at > now() - interval '1 hour' and data is null) >= 100 then
+    return jsonb_build_object('state', 'busy');
+  end if;
+  d := _clean(p_data);
+  insert into households (pending, status, submitted_at) values (d, 'submitted', clock_timestamp()) returning * into h;
+  insert into revisions (household_id, data) values (h.id, d);
+  return jsonb_build_object('state', 'ok', 'ref', h.ref_no, 'token', h.token);
+end $$;
+
+-- ---------- for admins ----------
+
+create function _require_admin() returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not exists (select 1 from admins where user_id = auth.uid()) then
+    raise exception 'This login is not an admin' using errcode = '42501';
+  end if;
+end $$;
+
+create function admin_load() returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _require_admin();
+  return jsonb_build_object(
+    'settings', (select to_jsonb(s) from settings s),
+    'households', coalesce((select jsonb_agg(to_jsonb(h) - 'fails' order by h.ref_no) from households h), '[]'));
+end $$;
+
+create function admin_save(p_id uuid, p_data jsonb) returns uuid   -- p_id null = add a new family
+language plpgsql security definer set search_path = public as $$
+declare d jsonb; r uuid;
+begin
+  perform _require_admin();
+  d := _clean(p_data);
+  if p_id is null then
+    insert into households (data) values (d) returning id into r;
+  else
+    update households set data = d where id = p_id and pending is null returning id into r;
+    if r is null then raise exception 'This family has just sent new details. Reload and review them first.'; end if;
+  end if;
+  insert into revisions (household_id, by_admin, data) values (r, auth.uid(), d);
+  return r;
+end $$;
+
+create function admin_approve(p_id uuid, p_submitted_at timestamptz, p_data jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare d jsonb;
+begin
+  perform _require_admin();
+  d := _clean(p_data);
+  update households set data = d, pending = null, status = 'verified', verified_at = now()
+    where id = p_id and pending is not null and submitted_at = p_submitted_at;
+  if not found then raise exception 'This family has sent newer details. Reload and review them again.'; end if;
+  insert into revisions (household_id, by_admin, data) values (p_id, auth.uid(), d);
+end $$;
+
+create function admin_discard(p_id uuid, p_submitted_at timestamptz) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _require_admin();
+  update households set pending = null, status = case when verified_at is not null then 'verified'
+      when sent_at is not null then 'sent' else 'new' end
+    where id = p_id and data is not null and submitted_at = p_submitted_at;
+  if not found then raise exception 'Nothing to discard. Reload the page.'; end if;
+end $$;
+
+create function admin_mark_sent(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _require_admin();
+  update households set sent_at = now(), status = case when status = 'new' then 'sent' else status end where id = p_id;
+end $$;
+
+create function admin_new_link(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _require_admin();
+  update households set token = replace(gen_random_uuid()::text, '-', ''), fails = 0, locked_until = null where id = p_id;
+end $$;
+
+create function admin_delete(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _require_admin();
+  delete from households where id = p_id;
+end $$;
+
+create function admin_import(p_items jsonb) returns int
+language plpgsql security definer set search_path = public as $$
+declare i jsonb; n int := 0;
+begin
+  perform _require_admin();
+  for i in select value from jsonb_array_elements(p_items) loop
+    insert into households (data, legacy) values (_clean(i -> 'data'), i -> 'legacy');
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+create function admin_settings(p_community text, p_message text, p_reset_code boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _require_admin();
+  if position('{link}' in p_message) = 0 then raise exception 'The message must contain {link}'; end if;
+  update settings set community = left(btrim(p_community), 100), message = left(p_message, 1500),
+    join_code = case when p_reset_code then replace(gen_random_uuid()::text, '-', '') else join_code end where id = 1;
+end $$;
+
+-- ---------- who may call what ----------
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace
+      and (p.proname like 'family\_%' or p.proname like 'admin\_%' or p.proname like '\_%') loop
+    execute format('revoke all on function %s from public, anon, authenticated', f);
+    if f::text like 'family\_%' then execute format('grant execute on function %s to anon, authenticated', f); end if;
+    if f::text like 'admin\_%' then execute format('grant execute on function %s to authenticated', f); end if;
+  end loop;
+end $$;

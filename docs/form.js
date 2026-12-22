@@ -1,0 +1,156 @@
+// The family form, used by families and by the admin.
+import { el } from './common.js';
+import { OPTIONS, LABELS, FAMILY_FIELDS, MEMBER_FIELDS, mobileOf, whatsappNumber, validDate } from './convert.js';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const OTHER = '\u0000other';
+let uid = 0;
+
+const option = (value, text = value) => el('option', { value }, text);
+
+function textInput(id, value, attrs) {
+  const node = el('input', { id, value, maxLength: 150, ...attrs });
+  return { node, focus: node, get: () => node.value.trim() };
+}
+
+// A drop-down; "Other" opens a box to type in. Old values that are not in the list are kept.
+function choice(id, value, options, { other, onchange } = {}) {
+  const known = !value || options.includes(value);
+  const sel = el('select', { id }, option('', 'Choose'), options.map(o => option(o)), other && option(OTHER, 'Other'),
+    !known && !other && option(value));
+  sel.value = known || !other ? value : OTHER;
+  const box = other && el('input', { value: known ? '' : value, maxLength: 150, placeholder: 'Please type here', 'aria-label': 'Other, please type', hidden: known });
+  sel.addEventListener('change', () => { if (box) { box.hidden = sel.value !== OTHER; if (!box.hidden) box.focus(); } onchange?.(); });
+  return { node: el('div', { className: 'stack' }, sel, box), focus: sel, get: () => (sel.value === OTHER ? box.value.trim() : sel.value) };
+}
+
+// Day / month / year lists: far easier on a phone than scrolling a calendar back to 1950.
+function dateInput(id, value) {
+  const [y, m, d] = value ? value.split('-').map(Number) : [];
+  const year = new Date().getFullYear();
+  const day = el('select', { id, 'aria-label': 'Day' }, option('', 'Day'), Array.from({ length: 31 }, (_, i) => option(i + 1)));
+  const month = el('select', { 'aria-label': 'Month' }, option('', 'Month'), MONTHS.map((t, i) => option(i + 1, t)));
+  const yr = el('select', { 'aria-label': 'Year' }, option('', 'Year'), Array.from({ length: year - 1899 }, (_, i) => option(year - i)));
+  day.value = d ?? ''; month.value = m ?? ''; yr.value = y ?? '';
+  return {
+    node: el('div', { className: 'date' }, day, month, yr), focus: day,
+    get: () => (yr.value && month.value && day.value ? `${yr.value}-${month.value.padStart(2, '0')}-${day.value.padStart(2, '0')}` : ''),
+    problem: () => {
+      const n = [day, month, yr].filter(s => s.value).length;
+      if (n === 0) return '';
+      if (n < 3) return 'Choose day, month and year.';
+      return validDate(+yr.value, +month.value, +day.value) ? '' : 'This date does not exist or is in the future.';
+    },
+  };
+}
+
+function field(name, control, { hint, wide, required } = {}) {
+  const err = el('p', { className: 'err', id: `${control.focus.id}-err`, hidden: true });
+  const wrap = el('div', { className: wide ? 'field wide' : 'field' },
+    el('label', { htmlFor: control.focus.id }, LABELS[name], required && el('span', { className: 'req' }, ' (required)')),
+    control.node, hint && el('p', { className: 'hint' }, hint), err);
+  return { ...control, wrap, fail(text) {
+    err.textContent = text; err.hidden = !text;
+    control.focus.setAttribute('aria-invalid', String(!!text));
+    text ? control.focus.setAttribute('aria-describedby', err.id) : control.focus.removeAttribute('aria-describedby');
+  } };
+}
+
+export function familyForm(data, { onchange } = {}) {
+  const f = data?.family ?? { city: 'Trichy' };
+  const id = n => `f${++uid}-${n}`;
+  const text = (n, v, a, o) => field(n, textInput(id(n), v ?? '', a), o);
+  const fam = {
+    sampradaya: field('sampradaya', choice(id('s'), f.sampradaya ?? '', OPTIONS.sampradaya, { other: true })),
+    native_place: text('native_place', f.native_place, {}, { hint: 'Your village or town' }),
+    native_state: field('native_state', choice(id('n'), f.native_state ?? '', OPTIONS.native_state, { other: true })),
+    address1: text('address1', f.address1, { autocomplete: 'address-line1' }, { wide: true }),
+    address2: text('address2', f.address2, { autocomplete: 'address-line2' }, { wide: true }),
+    address3: text('address3', f.address3, { autocomplete: 'address-line3' }, { wide: true }),
+    city: text('city', f.city),
+    pincode: text('pincode', f.pincode, { inputMode: 'numeric', autocomplete: 'postal-code' }),
+    landline: text('landline', f.landline, { type: 'tel' }),
+  };
+  const people = [];
+  const list = el('div', { className: 'people' });
+
+  function person(m = {}, open = false) {
+    const p = { fields: {} };
+    const title = el('span', { className: 'who' }), sub = el('span', { className: 'sub' });
+    const retitle = () => {
+      const v = n => p.fields[n].get();
+      title.textContent = [v('name'), v('surname')].filter(Boolean).join(' ') || 'New family member';
+      sub.textContent = [people[0] === p && 'Main contact', v('gender'), v('marital_status')].filter(Boolean).join(', ');
+      p.fields.anniversary.wrap.hidden = v('marital_status') === 'Unmarried' || v('marital_status') === '';
+    };
+    const F = p.fields;
+    F.name = text('name', m.name, {}, { required: true });
+    F.surname = text('surname', m.surname);
+    F.relation = field('relation', choice(id('r'), m.relation ?? '', OPTIONS.relation));
+    F.relative_name = text('relative_name', m.relative_name);
+    F.gender = field('gender', choice(id('g'), m.gender ?? '', OPTIONS.gender, { onchange: retitle }));
+    F.marital_status = field('marital_status', choice(id('m'), m.marital_status ?? '', OPTIONS.marital_status, { onchange: retitle }));
+    F.dob = field('dob', dateInput(id('d'), m.dob));
+    F.anniversary = field('anniversary', dateInput(id('a'), m.anniversary));
+    F.blood_group = field('blood_group', choice(id('b'), m.blood_group ?? '', OPTIONS.blood_group));
+    F.mobile = text('mobile', m.mobile, { type: 'tel', inputMode: 'tel' });
+    F.whatsapp = text('whatsapp', m.whatsapp, { type: 'tel', inputMode: 'tel' });
+    F.email = text('email', m.email, { type: 'email' });
+    const same = el('button', { type: 'button', className: 'link', onclick: () => { F.whatsapp.focus.value = F.mobile.get(); onchange?.(); } }, 'Same as mobile');
+    F.whatsapp.wrap.insertBefore(same, F.whatsapp.wrap.querySelector('.err'));
+    p.node = el('details', { className: 'person', open },
+      el('summary', {}, title, sub),
+      el('div', { className: 'grid' }, MEMBER_FIELDS.map(n => F[n].wrap)),
+      el('button', { type: 'button', className: 'link danger', onclick: () => {
+        if (people.length === 1) return alert('A family needs at least one person.');
+        if (!confirm(`Remove ${title.textContent} from this family?`)) return;
+        people.splice(people.indexOf(p), 1); p.node.remove(); people.forEach(x => x.retitle()); onchange?.();
+      } }, 'Remove this person'));
+    p.node.addEventListener('input', retitle);
+    p.retitle = retitle;
+    people.push(p);
+    list.append(p.node);
+    retitle();
+    return p;
+  }
+  (data?.members?.length ? data.members : [{}]).forEach((m, i, all) => person(m, all.length === 1));
+
+  const node = el('div', { className: 'family-form' },
+    el('section', {}, el('h2', {}, 'Family and address'), el('div', { className: 'grid' }, FAMILY_FIELDS.map(n => fam[n].wrap))),
+    el('section', {}, el('h2', {}, 'Family members'),
+      el('p', { className: 'hint' }, 'Tap a name to see and change the details. The first person is the main contact.'), list,
+      el('button', { type: 'button', className: 'secondary', onclick: () => {
+        const p = person({ surname: people[0].fields.surname.get() }, true);
+        p.fields.name.focus.focus(); onchange?.();
+      } }, 'Add a family member')));
+  node.addEventListener('input', () => onchange?.());
+  node.addEventListener('change', () => onchange?.());
+
+  const read = () => ({
+    family: Object.fromEntries(FAMILY_FIELDS.map(n => [n, fam[n].get()])),
+    members: people.map(p => Object.fromEntries(MEMBER_FIELDS.map(n => [n, n === 'anniversary' && p.fields.anniversary.wrap.hidden ? '' : p.fields[n].get()]))),
+  });
+
+  // Shows problems beside the fields and moves to the first one.
+  function check() {
+    let firstBad;
+    const test = (fl, problem, p) => { fl.fail(problem || ''); if (problem && !firstBad) { if (p) p.node.open = true; firstBad = fl; } else if (problem && p) p.node.open = true; };
+    const pin = fam.pincode.get().replace(/\s/g, '');
+    test(fam.pincode, pin && !/^[1-9]\d{5}$/.test(pin) && 'A pin code has 6 digits.');
+    for (const p of people) {
+      const F = p.fields, phone = v => v && !whatsappNumber(v) && 'Enter 10 digits. For a number outside India start with + and the country code.';
+      test(F.name, !F.name.get() && 'Please enter the name.', p);
+      test(F.dob, F.dob.problem(), p);
+      test(F.anniversary, !F.anniversary.wrap.hidden && F.anniversary.problem(), p);
+      test(F.mobile, phone(F.mobile.get()), p);
+      test(F.whatsapp, phone(F.whatsapp.get()), p);
+      test(F.email, F.email.get() && !/^\S+@\S+\.\S+$/.test(F.email.get()) && 'Please check this email address.', p);
+    }
+    if (firstBad) { firstBad.focus.focus({ preventScroll: true }); firstBad.wrap.scrollIntoView({ block: 'center' }); return null; }
+    const d = read();
+    d.family.pincode = pin;
+    for (const m of d.members) for (const k of ['mobile', 'whatsapp']) m[k] = mobileOf(m[k]) || m[k];
+    return d;
+  }
+  return { node, read, check };
+}

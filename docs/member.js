@@ -1,0 +1,85 @@
+import { $, el, rpc, linkFor, refText, copy } from './common.js';
+import { familyForm } from './form.js';
+import { contactOf } from './convert.js';
+
+const app = $('#app');
+const show = (...n) => { app.replaceChildren(...n); scrollTo(0, 0); };
+const hash = location.hash.slice(1);
+const joinCode = hash.startsWith('join-') ? hash.slice(5) : null;
+
+const MESSAGES = {
+  invalid: 'This link is not valid any more. Please ask the community office for a new link.',
+  locked: 'Too many wrong tries. For your family\'s safety this link is locked for 30 minutes. Please try again later or contact the community office.',
+  busy: 'Many families are registering just now. Please try again after an hour.',
+  wrong: 'These do not match our records. Use the family surname and a mobile number we already have, such as the one this message came to. If it still does not work, please contact the community office.',
+};
+
+const plain = (title, text) => show(el('h1', {}, title), el('p', {}, text));
+
+function askWho() {
+  const surname = el('input', { id: 'surname', required: true, autocomplete: 'family-name' });
+  const last4 = el('input', { id: 'last4', inputMode: 'numeric', maxLength: 4, pattern: '[0-9]{4}', autocomplete: 'off', required: true });
+  const err = el('p', { className: 'err', role: 'alert' });
+  const go = el('button', { className: 'primary' }, 'Open my family details');
+  const form = el('form', { onsubmit: async e => {
+    e.preventDefault(); err.textContent = ''; go.disabled = true;
+    const who = { p_token: hash, p_surname: surname.value, p_last4: last4.value };
+    try {
+      const r = await rpc('family_open', who);
+      if (r.state === 'ok') edit(r, who);
+      else if (r.state === 'wrong') err.textContent = MESSAGES.wrong;
+      else plain('Family details', MESSAGES[r.state]);
+    } catch (x) { err.textContent = x.message; }
+    go.disabled = false;
+  } },
+  el('div', { className: 'field' }, el('label', { htmlFor: 'surname' }, 'Family surname'), surname),
+  el('div', { className: 'field' }, el('label', { htmlFor: 'last4' }, 'Last 4 digits of your mobile number'), last4),
+  err, go);
+  show(el('h1', {}, 'Jai Jinendra'), el('p', {}, 'Please confirm two things so that only your family can see your details.'), form);
+}
+
+function edit(r, who) {
+  let dirty = false;
+  const warn = e => { if (dirty) e.preventDefault(); };
+  addEventListener('beforeunload', warn);
+  const f = familyForm(r?.data, { onchange: () => { dirty = true; } });
+  const consent = el('input', { type: 'checkbox', id: 'consent', required: true });
+  const err = el('p', { className: 'err', role: 'alert' });
+  const send = el('button', { className: 'primary' }, 'Submit details');
+  const form = el('form', { noValidate: true, onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
+    const data = f.check();
+    if (!data) { err.textContent = 'Some details need correction. Please see the fields marked in red.'; return; }
+    if (!contactOf(data)) { err.textContent = 'Please enter a mobile number for at least one family member.'; return; }
+    if (!consent.checked) { err.textContent = 'Please tick the box above to agree.'; consent.focus(); return; }
+    send.disabled = true; send.textContent = 'Sending';
+    try {
+      const x = who ? await rpc('family_submit', { ...who, p_data: data }) : await rpc('family_register', { p_code: joinCode, p_data: data });
+      if (x.state !== 'ok') throw new Error(MESSAGES[x.state]);
+      dirty = false; removeEventListener('beforeunload', warn);
+      thanks(x);
+    } catch (x) { err.textContent = x.message; }
+    send.disabled = false; send.textContent = 'Submit details';
+  } }, f.node,
+  el('label', { className: 'consent' }, consent, el('span', {}, 'These details are correct, and my family agrees that the community office may keep them for community work. They will not be shown to other families.')),
+  err, send);
+  show(el('h1', {}, who ? 'Your family details' : 'Register your family'),
+    el('p', {}, who ? `Reference ${refText(r.ref)}. Please check everything, correct what has changed, and press Submit at the end.`
+      : 'Please fill in the details of everyone in your family and press Submit at the end.'),
+    r?.status === 'submitted' && el('p', { className: 'note' }, 'You have already sent these details. You can still correct them and submit again.'), form);
+}
+
+function thanks(x) {
+  const nodes = [el('h1', {}, 'Thank you'), el('p', {}, `Your details have reached the community office. Your reference number is ${refText(x.ref)}.`)];
+  if (x.token) {
+    const link = linkFor(x.token);
+    const b = el('button', { type: 'button', className: 'secondary', onclick: () => copy(link, b) }, 'Copy my link');
+    nodes.push(el('p', {}, 'Keep this private link to see or change your details later. Please do not forward it.'), el('p', { className: 'linkbox' }, link), b);
+  } else nodes.push(el('p', {}, 'To change something later, open the same link again.'));
+  show(...nodes);
+}
+
+addEventListener('hashchange', () => location.reload());
+if (joinCode) edit(null, null);
+else if (/^[0-9a-f]{32}$/.test(hash)) askWho();
+else plain('Trichy Jain Community', 'Please open the private link that the community office sent to you on WhatsApp.');

@@ -1,0 +1,211 @@
+import { $, el, auth, linkFor, refText, copy } from './common.js';
+import { familyForm } from './form.js';
+import { contactOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
+
+const app = $('#app'), nav = $('#nav');
+const STATUS = { new: 'Not sent', sent: 'Waiting for reply', submitted: 'To review', verified: 'Verified' };
+let state, filter = 'all', query = '', dirty = false;
+const show = (...n) => { dirty = false; app.replaceChildren(...n.filter(Boolean)); scrollTo(0, 0); };
+const button = (text, onclick, className = 'secondary') => el('button', { type: 'button', className, onclick }, text);
+const best = h => h.data ?? h.pending;
+const fullName = m => [m.name, m.surname].filter(Boolean).join(' ');
+const when = t => (t ? new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const leave = fn => () => { if (!dirty || confirm('Leave without saving your changes?')) fn(); };
+addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+
+async function run(b, fn) { // runs an action once, showing any problem next to the button
+  b.disabled = true;
+  b.parentNode.querySelector('.err')?.remove();
+  try { await fn(); } catch (e) { b.after(el('p', { className: 'err', role: 'alert' }, e.message)); }
+  b.disabled = false;
+}
+
+function login(message) {
+  nav.replaceChildren();
+  const email = el('input', { id: 'email', type: 'email', autocomplete: 'username', required: true });
+  const pw = el('input', { id: 'pw', type: 'password', autocomplete: 'current-password', required: true });
+  const go = el('button', { className: 'primary' }, 'Sign in');
+  show(el('form', { className: 'login', onsubmit: e => { e.preventDefault(); run(go, async () => { await auth.login(email.value, pw.value); await start(); }); } },
+    el('h1', {}, 'Office sign in'), message && el('p', { className: 'err' }, message),
+    el('div', { className: 'field' }, el('label', { htmlFor: 'email' }, 'Email'), email),
+    el('div', { className: 'field' }, el('label', { htmlFor: 'pw' }, 'Password'), pw), go));
+}
+
+async function load() { state = await auth.rpc('admin_load'); }
+
+async function start() {
+  if (!auth.session) return login();
+  try { await load(); } catch (e) { auth.logout(); return login(e.message); }
+  nav.replaceChildren(button('Families', leave(list), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
+    button('Sign out', leave(() => { auth.logout(); location.reload(); }), 'link'));
+  list();
+}
+
+function waButton(h) {
+  const c = contactOf(best(h));
+  if (!c) return el('span', { className: 'muted' }, 'No mobile number');
+  const text = state.settings.message.replaceAll('{name}', `${c.name} ji`).replaceAll('{community}', state.settings.community)
+    .replaceAll('{ref}', refText(h.ref_no)).replaceAll('{link}', linkFor(h.token));
+  return el('a', { className: 'wa', target: '_blank', rel: 'noopener', href: `https://wa.me/${c.number}?text=${encodeURIComponent(text)}`,
+    onclick: async e => {
+      if (h.status !== 'new') { h.sent_at = new Date().toISOString(); auth.rpc('admin_mark_sent', { p_id: h.id }).catch(x => alert(x.message)); return; }
+      const cell = e.currentTarget.closest('tr')?.querySelector('.status');
+      try {
+        await auth.rpc('admin_mark_sent', { p_id: h.id });
+        h.status = 'sent'; h.sent_at = new Date().toISOString();
+        if (cell) { cell.textContent = STATUS.sent; cell.className = 'status sent'; }
+        counts();
+      } catch (x) { alert(`WhatsApp opened, but the status could not be saved: ${x.message}`); }
+    } }, h.status === 'new' ? 'Send on WhatsApp' : h.status === 'sent' ? 'Send reminder' : 'WhatsApp');
+}
+
+const tabs = el('div', { className: 'tabs', role: 'group', 'aria-label': 'Show' });
+function counts() {
+  const n = s => state.households.filter(h => s === 'all' || h.status === s).length;
+  tabs.replaceChildren(...['all', ...Object.keys(STATUS)].map(s => el('button', { type: 'button', 'aria-pressed': String(filter === s),
+    onclick: () => { filter = s; counts(); rows(); } }, s === 'all' ? 'All families' : STATUS[s], el('b', {}, String(n(s))))));
+}
+
+const body = el('tbody');
+const empty = el('p', { className: 'muted', hidden: true });
+function rows() {
+  const q = query.toLowerCase();
+  const hits = state.households.filter(h => (filter === 'all' || h.status === filter) && (!q || h.search.includes(q)));
+  body.replaceChildren(...hits.map(h => {
+    const d = best(h), c = contactOf(d);
+    return el('tr', {},
+      el('td', { className: 'ref' }, refText(h.ref_no)),
+      el('td', {}, button(fullName(d.members[0]), () => detail(h), 'link name'), el('div', { className: 'muted' }, `${d.members.length} ${d.members.length === 1 ? 'person' : 'people'}${d.family.native_place ? `, ${d.family.native_place}` : ''}`)),
+      el('td', { className: 'num' }, c ? c.number.replace(/^91(\d{5})(\d{5})$/, '$1 $2') : ''),
+      el('td', {}, el('span', { className: `status ${h.status}` }, STATUS[h.status]), el('div', { className: 'muted' }, h.status === 'submitted' ? when(h.submitted_at) : h.status === 'sent' ? when(h.sent_at) : '')),
+      el('td', {}, h.status === 'submitted' ? button('Review', () => detail(h), 'secondary small') : waButton(h)));
+  }));
+  empty.hidden = hits.length > 0;
+  empty.textContent = state.households.length ? 'No family matches.' : 'No families yet. Open Excel above to bring in your old sheet, or add a family.';
+}
+
+function list() {
+  for (const h of state.households) {
+    const d = best(h);
+    h.search = [refText(h.ref_no), ...FAMILY_FIELDS.map(f => d.family[f]), ...d.members.flatMap(m => [fullName(m), m.mobile, m.whatsapp, m.email, m.blood_group])].join(' ').toLowerCase();
+  }
+  counts(); rows();
+  show(el('div', { className: 'head' }, el('h1', {}, 'Families'), button('Add a family', () => detail(null))),
+    tabs,
+    el('input', { type: 'search', className: 'search', value: query, placeholder: 'Search name, mobile, area, native place or blood group', 'aria-label': 'Search families', oninput: e => { query = e.target.value; rows(); } }),
+    el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Ref', 'Family', 'WhatsApp / mobile', 'Status', ''].map(t => el('th', { scope: 'col' }, t)))), body)), empty);
+}
+const reload = async () => { await load(); list(); };
+
+// What the family changed compared with the approved details.
+function changes(a, b) {
+  const out = [], val = (f, v) => (f === 'dob' || f === 'anniversary' ? showDate(v) : v) || 'blank';
+  const cmp = (who, fields, x, y) => fields.forEach(f => { if ((x[f] ?? '') !== (y[f] ?? '')) out.push([who, LABELS[f], val(f, x[f]), val(f, y[f])]); });
+  cmp('Family', FAMILY_FIELDS, a.family, b.family);
+  const left = [...a.members], pairs = new Map();
+  // Match people by name first, then by date of birth, then by mobile, so a corrected spelling is not shown as a new person.
+  for (const same of [(x, y) => x.name.toLowerCase() === y.name.toLowerCase(), (x, y) => x.dob && x.dob === y.dob, (x, y) => x.mobile && x.mobile === y.mobile])
+    for (const m of b.members) if (!pairs.has(m)) { const i = left.findIndex(x => same(x, m)); if (i >= 0) pairs.set(m, left.splice(i, 1)[0]); }
+  for (const m of b.members) pairs.has(m) ? cmp(fullName(m), MEMBER_FIELDS, pairs.get(m), m) : out.push([fullName(m), 'Person', '', 'Added']);
+  for (const m of left) out.push([fullName(m), 'Person', '', 'Removed']);
+  return out;
+}
+
+function duplicates(h) {
+  const mine = new Set(h.pending.members.map(m => m.mobile).filter(Boolean));
+  return state.households.filter(x => x !== h && best(x).members.some(m => mine.has(m.mobile))).map(x => `${refText(x.ref_no)} ${fullName(best(x).members[0])}`);
+}
+
+function detail(h) {
+  const f = familyForm(h ? h.pending ?? h.data : null, { onchange: () => { dirty = true; } });
+  const parts = [button('Back to families', leave(list), 'link')];
+  parts.push(el('h1', {}, h ? `${fullName(best(h).members[0])}, ${refText(h.ref_no)}` : 'Add a family'));
+  if (h) {
+    const link = linkFor(h.token);
+    const cp = button('Copy link', () => copy(link, cp));
+    parts.push(el('div', { className: 'actions' }, el('span', { className: `status ${h.status}` }, STATUS[h.status]), waButton(h), cp));
+  }
+  if (h?.pending) {
+    const dup = duplicates(h);
+    if (dup.length) parts.push(el('p', { className: 'note' }, `Same mobile number is also in ${dup.join('; ')}. This may be a duplicate family.`));
+    if (h.data) {
+      const c = changes(h.data, h.pending);
+      parts.push(el('section', {}, el('h2', {}, c.length ? `What the family changed (${c.length})` : 'The family confirmed everything without changes'),
+        c.length > 0 && el('div', { className: 'scroll' }, el('table', { className: 'diff' }, el('thead', {}, el('tr', {}, ['Who', 'Detail', 'Before', 'Now'].map(t => el('th', { scope: 'col' }, t)))),
+          el('tbody', {}, c.map(([a, b, x, y]) => el('tr', {}, el('td', {}, a), el('td', {}, b), el('td', { className: 'muted' }, x), el('td', {}, el('strong', {}, y)))))))));
+    } else parts.push(el('p', { className: 'note' }, 'This family registered by itself. Please check that they belong to the community before approving.'));
+  }
+  parts.push(f.node);
+  const save = button(h?.pending ? 'Approve and save' : 'Save', () => run(save, async () => {
+    const d = f.check();
+    if (!d) throw new Error('Please correct the fields marked in red.');
+    if (h?.pending) await auth.rpc('admin_approve', { p_id: h.id, p_submitted_at: h.submitted_at, p_data: d });
+    else await auth.rpc('admin_save', { p_id: h?.id ?? null, p_data: d });
+    await reload();
+  }), 'primary');
+  const foot = el('div', { className: 'actions foot' }, el('div', {}, save));
+  if (h?.pending && h.data) {
+    const no = button('Discard what they sent', () => confirm('Discard the new details and keep the earlier ones?') && run(no, async () => { await auth.rpc('admin_discard', { p_id: h.id, p_submitted_at: h.submitted_at }); await reload(); }));
+    foot.append(el('div', {}, no));
+  }
+  parts.push(foot);
+  if (h) {
+    if (h.legacy) parts.push(el('details', { className: 'legacy' }, el('summary', {}, 'See the original rows from the old Excel'),
+      h.legacy.map(r => el('p', {}, Object.entries(r).map(([k, v]) => `${k}: ${v}`).join(' | ')))));
+    const fresh = button('Cancel this link and make a new one', () => confirm('The old link will stop working. Continue?') && run(fresh, async () => { await auth.rpc('admin_new_link', { p_id: h.id }); await load(); detail(state.households.find(x => x.id === h.id)); }), 'link');
+    const del = button('Delete this family', () => prompt(`This permanently deletes the family and all its history. Type ${refText(h.ref_no)} to confirm.`) === refText(h.ref_no) && run(del, async () => { await auth.rpc('admin_delete', { p_id: h.id }); await reload(); }), 'link danger');
+    parts.push(el('div', { className: 'actions' }, el('div', {}, fresh), el('div', {}, del)));
+  }
+  show(...parts);
+}
+
+function excel() {
+  const out = el('div');
+  const down = button('Download all families as Excel', () => run(down, async () => {
+    await load();
+    const today = new Date().toLocaleDateString('en-CA');
+    XLSX.writeFile(toWorkbook(XLSX, state.households.filter(h => h.data).map(h => ({ no: h.ref_no, data: h.data }))), `trichy-jain-families-${today}.xlsx`, { compression: true });
+  }));
+  const file = el('input', { type: 'file', id: 'file', accept: '.xlsx,.xls,.csv', onchange: async () => {
+    if (!file.files[0]) return;
+    try { preview(readWorkbook(XLSX, XLSX.read(await file.files[0].arrayBuffer())), out); }
+    catch (e) { out.replaceChildren(el('p', { className: 'err', role: 'alert' }, e.message)); }
+  } });
+  show(el('h1', {}, 'Excel'),
+    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included.'), down),
+    el('section', {}, el('h2', {}, 'Bring in a sheet'),
+      el('p', {}, 'Needs one row for each person, with a family number in the first column. Your old sheet already has this.'),
+      state.households.length > 0 && el('p', { className: 'note' }, `${state.households.length} families are already here. Importing adds new families; it does not update existing ones.`),
+      el('div', { className: 'field' }, el('label', { htmlFor: 'file' }, 'Choose the Excel file'), file), out));
+}
+
+function preview(r, out) {
+  const n = r.families.reduce((s, f) => s + f.data.members.length, 0);
+  const go = button(`Import ${r.families.length} families`, () => run(go, async () => {
+    if (state.households.length && !confirm(`Add ${r.families.length} more families to the ${state.households.length} already here?`)) return;
+    await auth.rpc('admin_import', { p_items: r.families.map(({ data, legacy }) => ({ data, legacy })) });
+    await reload();
+  }), 'primary');
+  out.replaceChildren(el('p', {}, `Found ${r.families.length} families with ${n} people in "${r.sheet}".`),
+    r.issues.length > 0 && el('details', { className: 'legacy' }, el('summary', {}, `${r.issues.length} things need checking`),
+      el('div', { className: 'scroll' }, el('table', { className: 'diff' }, el('thead', {}, el('tr', {}, ['Family', 'Name', 'Column', 'Sheet says', 'Problem'].map(t => el('th', { scope: 'col' }, t)))),
+        el('tbody', {}, r.issues.map(i => el('tr', {}, [i.family, i.name, i.field, i.found, i.problem].map(t => el('td', {}, t)))))))), el('div', {}, go));
+}
+
+function settings() {
+  const s = state.settings;
+  const name = el('input', { id: 'cname', value: s.community, maxLength: 100 });
+  const msg = el('textarea', { id: 'msg', rows: 10, maxLength: 1500, value: s.message });
+  const save = button('Save', () => run(save, async () => { await auth.rpc('admin_settings', { p_community: name.value, p_message: msg.value, p_reset_code: false }); await reload(); }), 'primary');
+  const link = linkFor(`join-${s.join_code}`);
+  const cp = button('Copy registration link', () => copy(link, cp));
+  const reset = button('Cancel this link and make a new one', () => confirm('The old registration link will stop working. Continue?') && run(reset, async () => { await auth.rpc('admin_settings', { p_community: s.community, p_message: s.message, p_reset_code: true }); await load(); settings(); }), 'link');
+  show(el('h1', {}, 'Settings'),
+    el('section', {}, el('h2', {}, 'WhatsApp message'),
+      el('div', { className: 'field' }, el('label', { htmlFor: 'cname' }, 'Community name'), name),
+      el('div', { className: 'field' }, el('label', { htmlFor: 'msg' }, 'Message'), msg, el('p', { className: 'hint' }, '{name}, {community}, {ref} and {link} are filled in for each family. Do not add the surname: families are asked for it to open their link.')), el('div', {}, save)),
+    el('section', {}, el('h2', {}, 'Families not in the list'), el('p', {}, 'Send this link to families who are new or missing. They fill in an empty form and you approve it. It shows nobody\'s details.'),
+      el('p', { className: 'linkbox' }, link), el('div', { className: 'actions' }, cp, el('div', {}, reset))));
+}
+
+start();

@@ -1,0 +1,56 @@
+// node tests/journey.cjs screenshots-folder   (uses made-up families only)
+const { chromium, devices } = require('playwright'); const assert = require('assert');
+(async () => {
+  const out = process.argv[2]; const xlsx = out + '/made-up.xlsx'; const X = require('xlsx');
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([
+    [null, 'Name', 'Surname', 'S/o.F/o.W/o.', 'Sampradhay', 'Native', 'Address 1', 'Address 2', 'Address 3', 'Pin code', 'DOB', 'Anniversary', 'Bld Grp', 'Cell no.', 'Whatsapp ', 'M. Status', 'Gender', 'email id'],
+    [1, 'Sample. A.', 'Exampla', null, null, null, null, null, null, null, '66Years', null, 'B', 9000000001, null, 'Yes', 'M'],
+    [2, 'Demo Wife. T.', null, null, null, null, null, null, null, null, '01.02.1980', null, 'O +ve', null, null, 'Married ', 'F '],
+    [2, 'Tester. K.', 'Demowala', 'Old Tester,', 'Sthanakwasi', 'Phalodhi', 'No:1,', 'Test Street,', 'Test Area,', '620 001.', '03.04.1975', null, 'A1+ve', 9000000002, null, 'yes', 'Male '],
+  ]), 'Fair Copy'); X.writeFile(wb, xlsx);
+  const { serve } = await import('./server.js'); const { url, server } = await serve();
+  const b = await chromium.launch(); const problems = [];
+  const watch = p => { p.on('console', m => m.type() === 'error' && problems.push(m.text())); p.on('pageerror', e => problems.push(e.message)); };
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 850 }, deviceScaleFactor: 2 }); ctx.setDefaultTimeout(8000); const a = await ctx.newPage(); watch(a);
+  await a.goto(url + '/admin.html');
+  await a.fill('#email', 'office@example.com'); await a.fill('#pw', 'demo'); await a.click('text=Sign in >> nth=-1');
+  await a.click('nav >> text=Excel'); await a.setInputFiles('#file', xlsx);
+  await a.click('text=things need checking'); await a.screenshot({ path: out + '/import.png' });
+  await a.click('button:has-text("Import 2 families")'); await a.waitForSelector('text=TJ-0002');
+  await ctx.route('https://wa.me/**', r => r.fulfill({ body: 'wa' }));
+  const row = a.locator('tr', { hasText: 'TJ-0002' });
+  const href = await row.locator('.wa').getAttribute('href'); const msg = decodeURIComponent(href.split('text=')[1]);
+  console.log(href.slice(0, 26), '\n' + msg.replace(/[0-9a-f]{32}/, '<token>'));
+  await row.locator('.wa').click(); await row.locator('.status.sent').waitFor();
+  const link = msg.match(/http\S+/)[0];
+  const phone = await b.newContext({ ...devices['Pixel 7'] });  phone.setDefaultTimeout(8000); const p = await phone.newPage(); watch(p);
+  await p.goto(link); await p.fill('#surname', 'Surana'); await p.fill('#last4', '0000'); await p.click('text=Open my family details');
+  await p.waitForSelector('text=do not match'); await p.screenshot({ path: out + '/phone-check.png' });
+  await p.fill('#surname', 'demovala'); await p.fill('#last4', '0002'); await p.click('text=Open my family details');
+  await p.waitForSelector('text=Your family details'); await p.screenshot({ path: out + '/phone-form.png' });
+  await p.click('summary:has-text("Tester K")');
+  const one = p.locator('details[open]');
+  assert.equal(await one.getByLabel('Mobile', { exact: true }).inputValue(), '9000000002');
+  await one.getByText('Same as mobile').click(); await one.getByLabel('Email').fill('bad'); 
+  await one.locator('.date').nth(1).locator('select').nth(0).selectOption('31');
+  await one.locator('.date').nth(1).locator('select').nth(1).selectOption('2'); await one.locator('.date').nth(1).locator('select').nth(2).selectOption('2001');
+  await p.check('#consent'); await p.click('button:has-text("Submit details")');
+  await p.waitForSelector('text=This date does not exist'); await p.waitForSelector('text=check this email');
+  await one.locator('.date').nth(1).locator('select').nth(0).selectOption('12'); await one.getByLabel('Email').fill('tester@example.com');
+  await one.locator('summary').scrollIntoViewIfNeeded(); await p.screenshot({ path: out + '/phone-person.png' });
+  await p.click('text=Add a family member'); await p.locator('details[open]').last().getByLabel('Name (required)').fill('<img src=x onerror=alert(1)>');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll on phone');
+  await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you'); await p.screenshot({ path: out + '/phone-thanks.png' });
+  await a.click('nav >> text=Families'); await a.reload(); await a.click('.tabs >> text=To review'); await a.click('button.small');
+  await a.waitForSelector('text=What the family changed'); await a.waitForTimeout(200); await a.screenshot({ path: out + '/review.png' });
+  console.log(await a.locator('.diff tbody tr').allInnerTexts());
+  await a.click('text=Approve and save'); await a.locator('.status.verified').waitFor({ state: 'attached' }).catch(() => {});
+  await a.click('.tabs >> text=All families'); await a.waitForSelector('.status.verified'); await a.screenshot({ path: out + '/list.png' });
+  await a.click('nav >> text=Excel'); const [d] = await Promise.all([a.waitForEvent('download'), a.click('text=Download all')]); await d.saveAs(out + '/export.xlsx');
+  await a.click('nav >> text=Settings'); const join = (await a.locator('.linkbox').innerText()); 
+  const n = await phone.newPage(); watch(n); await n.goto(join); await n.getByLabel('Name (required)').fill('Test'); await n.getByLabel('Surname').fill('Nahar'); await n.getByLabel('Mobile', { exact: true }).fill('98765 43210');
+  await n.check('#consent'); await n.click('button:has-text("Submit details")'); await n.waitForSelector('text=Keep this private link');
+  await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('text=TJ-0003', { state: 'attached' }); await a.screenshot({ path: out + '/list-phone.png' });
+  assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'admin sideways scroll');
+  console.log('page errors:', problems); await b.close(); server.close(); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
