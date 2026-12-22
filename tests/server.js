@@ -31,7 +31,7 @@ export async function database() {
   return db;
 }
 
-export async function serve(port = 0) {
+export async function serve(port = 0, change = (f, b) => b) {
   const db = await database();
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
   const server = http.createServer(async (q, s) => {
@@ -47,7 +47,7 @@ export async function serve(port = 0) {
     }
     if (p === '/config.js') { s.writeHead(200, { 'Content-Type': 'text/javascript' }); return s.end(`export const SUPABASE_URL = location.origin, SUPABASE_KEY = 'demo';`); }
     const f = p === '/' ? '/index.html' : p;
-    try { const b = await readFile(new URL('docs' + f, root)); s.writeHead(200, { 'Content-Type': types[f.split('.').pop()] }); s.end(b); } catch { s.writeHead(404).end(); }
+    try { const b = await readFile(new URL('docs' + f, root)); s.writeHead(200, { 'Content-Type': types[f.split('.').pop()], 'Cache-Control': 'max-age=600' }); s.end(change(f, b)); } catch { s.writeHead(404).end(); }
   });
   await new Promise(r => server.listen(port, '127.0.0.1', r));
   return { db, server, url: `http://127.0.0.1:${server.address().port}` };

@@ -16,4 +16,5 @@ Never upload the Excel files or screenshots of real families; `.gitignore` keeps
 
 ## Trying it on a computer
 `npm install`, then `npm run demo`. Data disappears when it stops. `npm test` checks the privacy rules;
+after changing anything in `docs`, run `npm run version` so open office pages update themselves;
 `node tests/journey.cjs folder` walks through everything in a browser.

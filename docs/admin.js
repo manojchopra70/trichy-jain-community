@@ -1,6 +1,7 @@
 import { $, el, auth, linkFor, refText, copy } from './common.js';
 import { familyForm } from './form.js';
 import { dashboard } from './dashboard.js';
+import { updateAtStart, watchForUpdates } from './update.js';
 import { contactOf, contactsOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
 
 const app = $('#app'), nav = $('#nav');
@@ -291,4 +292,4 @@ function settings() {
       el('p', { className: 'linkbox' }, link), el('div', { className: 'actions' }, cp, el('div', {}, reset))));
 }
 
-start();
+if (!(await updateAtStart())) { watchForUpdates(); start(); }
