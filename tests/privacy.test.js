@@ -56,3 +56,17 @@ test('registration needs the code; a cancelled link dies; bad data is refused', 
   await assert.rejects(db.call(ADMIN, 'admin_save', { p_id: null, p_data: { members: [] } }), /between 1 and 40/);
   await assert.rejects(db.call(ADMIN, 'admin_save', { p_id: null, p_data: fam('A', 'B', '', { dob: '1999-13-45' }) }));
 });
+test('a separated family gets its own link, and neither side can open the other', async () => {
+  const both = { family: { sampradaya: 'Murtipujak', address1: 'Old house' }, members: [{ name: 'Elder', surname: 'Bafna', mobile: '9000000011' }, { name: 'Son', surname: 'Bafna', mobile: '9000000022' }] };
+  const id = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: both });
+  const find = async x => (await load()).find(h => h.id === x);
+  const old = await find(id);
+  await assert.rejects(db.call(ADMIN, 'admin_split', { p_id: id, p_before: { stale: 1 }, p_moving: [1] }), /has changed/);
+  await assert.rejects(db.call(ADMIN, 'admin_split', { p_id: id, p_before: old.data, p_moving: [0, 1] }), /leave at least one/);
+  const fresh = await find(await db.call(ADMIN, 'admin_split', { p_id: id, p_before: old.data, p_moving: [1] }));
+  assert.deepEqual(fresh.data.members, [old.data.members[1]]);
+  assert.equal(fresh.data.family.address1, ''); assert.equal(fresh.data.family.sampradaya, 'Murtipujak'); assert.equal(fresh.status, 'new');
+  assert.deepEqual((await find(id)).data, { ...old.data, members: [old.data.members[0]] });
+  assert.equal((await db.call(null, 'family_open', who(old, 'Bafna', '0022'))).state, 'wrong');
+  assert.equal((await db.call(null, 'family_open', who(fresh, 'Bafna', '0022'))).state, 'ok');
+});

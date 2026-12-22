@@ -50,11 +50,19 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   console.log(await a.locator('.diff tbody tr').allInnerTexts());
   await a.click('text=Approve and save'); await a.locator('.status.verified').waitFor({ state: 'attached' }).catch(() => {});
   await a.click('.tabs >> text=All families'); await a.waitForSelector('.status.verified'); await a.screenshot({ path: out + '/list.png' });
+  a.on('dialog', x => x.accept());
+  await a.click('text=Tester K Demowala'); await a.click('text=This family has separated'); await a.locator('label', { hasText: 'Demo Wife T' }).click(); await a.screenshot({ path: out + '/split.png', fullPage: true });
+  await a.click('text=Move to a new family'); await a.waitForSelector('text=New family made'); await a.waitForSelector('h1:has-text("Demo Wife T Demowala, TJ-0003")'); await a.screenshot({ path: out + '/split-done.png' });
+  // a family removes somebody itself; the office keeps them as a new family
+  await p.goto('about:blank'); await p.goto(link); await p.fill('#surname', 'demowala'); await p.fill('#last4', '0002'); await p.click('text=Open my family details');
+  p.on('dialog', x => x.accept()); await p.locator('summary').last().click(); await p.locator('text=Remove this person').last().click(); await p.check('#consent'); await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you');
+  await a.reload(); await a.click('button.small'); await a.click('text=Make a new family with them'); await a.waitForSelector('text=New family made'); await a.screenshot({ path: out + '/removed.png' });
+  await a.click('text=Approve and save'); await a.waitForSelector('text=TJ-0004');
   await a.click('nav >> text=Excel'); const [d] = await Promise.all([a.waitForEvent('download'), a.click('text=Download all')]); await d.saveAs(out + '/export.xlsx');
   await a.click('nav >> text=Settings'); const join = (await a.locator('.linkbox').innerText()); 
   const n = await phone.newPage(); watch(n); await n.goto(join); await n.getByLabel('Name (required)').fill('Test'); await n.getByLabel('Surname').fill('Nahar'); await n.getByLabel('Mobile', { exact: true }).fill('98765 43210');
   await n.check('#consent'); await n.click('button:has-text("Submit details")'); await n.waitForSelector('text=Keep this private link');
-  await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('text=TJ-0003', { state: 'attached' }); await a.screenshot({ path: out + '/list-phone.png' });
+  await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('text=TJ-0005', { state: 'attached' }); await a.screenshot({ path: out + '/list-phone.png' });
   assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'admin sideways scroll');
   console.log('page errors:', problems); await b.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

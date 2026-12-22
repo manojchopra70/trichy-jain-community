@@ -279,6 +279,28 @@ begin
     join_code = case when p_reset_code then replace(gen_random_uuid()::text, '-', '') else join_code end where id = 1;
 end $$;
 
+-- A joint family has separated: moves some members into a new family with its own link.
+-- p_before is what the office saw, so a change made meanwhile is never lost.
+create function admin_split(p_id uuid, p_before jsonb, p_moving int[]) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare h households; go jsonb; stay jsonb; r uuid;
+begin
+  perform _require_admin();
+  select * into h from households where id = p_id for update;
+  if not found or h.pending is not null or h.data is distinct from p_before then
+    raise exception 'This family has changed. Reload and try again.';
+  end if;
+  select jsonb_agg(m order by i) filter (where i - 1 = any(p_moving)), jsonb_agg(m order by i) filter (where i - 1 <> all(p_moving))
+    into go, stay from jsonb_array_elements(h.data -> 'members') with ordinality x(m, i);
+  if go is null or stay is null then raise exception 'Choose at least one person to move and leave at least one.'; end if;
+  insert into households (data) values (_clean(jsonb_build_object('members', go, 'family',
+    jsonb_build_object('sampradaya', h.data #> '{family,sampradaya}', 'native_place', h.data #> '{family,native_place}',
+      'native_state', h.data #> '{family,native_state}')))) returning id into r;
+  update households set data = jsonb_set(data, '{members}', stay) where id = p_id;
+  insert into revisions (household_id, by_admin, data) select id, auth.uid(), data from households where id in (p_id, r);
+  return r;
+end $$;
+
 -- ---------- who may call what ----------
 do $$
 declare f regprocedure;

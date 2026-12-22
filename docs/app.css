@@ -36,7 +36,7 @@ button:disabled { opacity: .55; cursor: default; }
 .people { margin: 12px 0; border-top: 1px solid var(--line); }
 .person { border-bottom: 1px solid var(--line); } .person > .grid { padding-top: 8px; } .person[open] { padding-bottom: 12px; }
 summary { cursor: pointer; padding: 12px 2px; min-height: 48px; } .person summary:hover { background: var(--soft); }
-.person > summary { position: relative; padding-right: 36px; } .person > summary::after { content: ""; position: absolute; right: 10px; top: 20px; width: 9px; height: 9px; border: solid var(--navy); border-width: 0 2px 2px 0; transform: rotate(45deg); } .person[open] > summary::after { transform: rotate(-135deg); top: 24px; }
+.person > summary { list-style: none; position: relative; padding-right: 36px; } .person > summary::after { content: ""; position: absolute; right: 10px; top: 20px; width: 9px; height: 9px; border: solid var(--navy); border-width: 0 2px 2px 0; transform: rotate(45deg); } .person[open] > summary::after { transform: rotate(-135deg); top: 24px; }
 .who { font-weight: 600; } .sub { color: var(--muted); font-size: .9rem; margin-left: 10px; }
 .consent { display: flex; gap: 12px; font-weight: 400; margin: 8px 0 18px; }
 .linkbox { background: var(--soft); padding: 12px; border-radius: 8px; overflow-wrap: anywhere; max-width: none; }
@@ -56,3 +56,4 @@ td .muted { font-size: .85rem; } .name { min-height: 0; } .ref, .num { font-vari
   table:not(.diff) thead { display: none; } table:not(.diff) tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: center; } table:not(.diff) td { border: 0; padding: 0; }
   table:not(.diff) td:nth-child(1) { order: 2; } table:not(.diff) td:nth-child(2) { order: 1; } table:not(.diff) td:nth-child(3) { order: 3; } table:not(.diff) td:nth-child(4) { order: 4; } table:not(.diff) td:nth-child(5) { order: 5; grid-column: 1 / -1; margin-top: 4px; } td .wa, td .small { width: 100%; }
 }
+.person > summary::-webkit-details-marker { display: none; }

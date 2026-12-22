@@ -25,7 +25,7 @@ export async function database() {
   db.call = async (uid, fn, args = {}) => {
     if (!/^\w+$/.test(fn)) throw new Error('bad name');
     const k = Object.keys(args).filter(x => /^\w+$/.test(x));
-    const r = await db.as(uid, `select ${fn}(${k.map((x, i) => `${x} => $${i + 1}`)}) as r`, k.map(x => (args[x] && typeof args[x] === 'object' ? JSON.stringify(args[x]) : args[x])));
+    const r = await db.as(uid, `select ${fn}(${k.map((x, i) => `${x} => $${i + 1}`)}) as r`, k.map(x => (args[x] && typeof args[x] === 'object' && !Array.isArray(args[x]) || x === 'p_items' ? JSON.stringify(args[x]) : args[x])));
     return r.rows[0].r;
   };
   return db;

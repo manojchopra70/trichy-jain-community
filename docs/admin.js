@@ -127,7 +127,7 @@ function changes(a, b) {
     for (const m of b.members) if (!pairs.has(m)) { const i = left.findIndex(x => same(x, m)); if (i >= 0) pairs.set(m, left.splice(i, 1)[0]); }
   for (const m of b.members) pairs.has(m) ? cmp(fullName(m), MEMBER_FIELDS, pairs.get(m), m) : out.push([fullName(m), 'Person', '', 'Added']);
   for (const m of left) out.push([fullName(m), 'Person', '', 'Removed']);
-  return out;
+  return { list: out, removed: left };
 }
 
 function duplicates(h) {
@@ -135,10 +135,38 @@ function duplicates(h) {
   return state.households.filter(x => x !== h && best(x).members.some(m => mine.has(m.mobile))).map(x => `${refText(x.ref_no)} ${fullName(best(x).members[0])}`);
 }
 
-function detail(h) {
+const familyOnly = f => ({ sampradaya: f.sampradaya, native_place: f.native_place, native_state: f.native_state });
+
+// The family itself removed people, perhaps because they now live separately: keep their details as a new family.
+function separated(h, removed) {
+  const names = removed.map(fullName).join(', ');
+  const b = button('Make a new family with them', () => run(b, async () => {
+    await auth.rpc('admin_save', { p_id: null, p_data: { family: familyOnly(h.data.family), members: removed } });
+    b.replaceWith(el('p', {}, 'New family made. After you approve this one, find it under "Not sent" to add the address and send its link.'));
+  }));
+  return el('div', { className: 'note' }, el('p', {}, `Removed: ${names}. If they now live separately, keep their details as a new family before you approve.`), b);
+}
+
+function splitter(h) {
+  const boxes = h.data.members.map((m, i) => el('input', { type: 'checkbox', id: `move${i}` }));
+  const go = button('Move to a new family', () => run(go, async () => {
+    if (dirty) throw new Error('Save your other changes first.');
+    const moving = boxes.flatMap((b, i) => (b.checked ? [i] : []));
+    if (!moving.length || moving.length === boxes.length) throw new Error('Choose at least one person to move and leave at least one.');
+    if (!confirm(`Move ${moving.map(i => fullName(h.data.members[i])).join(', ')} to a new family?`)) return;
+    const id = await auth.rpc('admin_split', { p_id: h.id, p_before: h.data, p_moving: moving });
+    await load();
+    detail(state.households.find(x => x.id === id), 'New family made. Please add the new address, check the details and press Save.');
+  }));
+  return el('details', { className: 'legacy' }, el('summary', {}, 'This family has separated'),
+    el('p', {}, 'Tick everyone who now lives separately. They get their own family, reference number and private link. The first person ticked becomes the main contact.'),
+    h.data.members.map((m, i) => el('label', { className: 'consent', htmlFor: `move${i}` }, boxes[i], el('span', {}, fullName(m)))), el('div', {}, go));
+}
+
+function detail(h, message) {
   const f = familyForm(h ? h.pending ?? h.data : null, { onchange: () => { dirty = true; } });
   const parts = [button('Back to families', leave(list), 'link')];
-  parts.push(el('h1', {}, h ? `${fullName(best(h).members[0])}, ${refText(h.ref_no)}` : 'Add a family'));
+  parts.push(el('h1', {}, h ? `${fullName(best(h).members[0])}, ${refText(h.ref_no)}` : 'Add a family'), message && el('p', { className: 'note', role: 'status' }, message));
   if (h) {
     const link = linkFor(h.token);
     const cp = button('Copy link', () => copy(link, cp));
@@ -148,10 +176,11 @@ function detail(h) {
     const dup = duplicates(h);
     if (dup.length) parts.push(el('p', { className: 'note' }, `Same mobile number is also in ${dup.join('; ')}. This may be a duplicate family.`));
     if (h.data) {
-      const c = changes(h.data, h.pending);
+      const { list: c, removed } = changes(h.data, h.pending);
       parts.push(el('section', {}, el('h2', {}, c.length ? `What the family changed (${c.length})` : 'The family confirmed everything without changes'),
         c.length > 0 && el('div', { className: 'scroll' }, el('table', { className: 'diff' }, el('thead', {}, el('tr', {}, ['Who', 'Detail', 'Before', 'Now'].map(t => el('th', { scope: 'col' }, t)))),
-          el('tbody', {}, c.map(([a, b, x, y]) => el('tr', {}, el('td', {}, a), el('td', {}, b), el('td', { className: 'muted' }, x), el('td', {}, el('strong', {}, y)))))))));
+          el('tbody', {}, c.map(([a, b, x, y]) => el('tr', {}, el('td', {}, a), el('td', {}, b), el('td', { className: 'muted' }, x), el('td', {}, el('strong', {}, y)))))))),
+        removed.length > 0 && separated(h, removed));
     } else parts.push(el('p', { className: 'note' }, 'This family registered by itself. Please check that they belong to the community before approving.'));
   }
   parts.push(f.node);
@@ -168,6 +197,7 @@ function detail(h) {
     foot.append(el('div', {}, no));
   }
   parts.push(foot);
+  if (h?.data && !h.pending && h.data.members.length > 1) parts.push(splitter(h));
   if (h) {
     if (h.legacy) parts.push(el('details', { className: 'legacy' }, el('summary', {}, 'See the original rows from the old Excel'),
       h.legacy.map(r => el('p', {}, Object.entries(r).map(([k, v]) => `${k}: ${v}`).join(' | ')))));
@@ -175,7 +205,7 @@ function detail(h) {
     const del = button('Delete this family', () => prompt(`This permanently deletes the family and all its history. Type ${refText(h.ref_no)} to confirm.`) === refText(h.ref_no) && run(del, async () => { await auth.rpc('admin_delete', { p_id: h.id }); await reload(); }), 'link danger');
     parts.push(el('div', { className: 'actions' }, el('div', {}, fresh), el('div', {}, del)));
   }
-  show(...parts);
+  show(...parts.filter(Boolean));
 }
 
 function excel() {
