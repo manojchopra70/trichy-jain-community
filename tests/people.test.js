@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { peopleOf, matching, countBy, ageOf, UNKNOWN } from '../docs/people.js';
+const today = new Date(2026, 11, 28);
+const fam = (status, address3, members) => ({ status, data: { family: { address3, sampradaya: '' }, members } });
+const people = peopleOf([
+  fam('verified', 'Thillainagar', [{ name: 'A', dob: '1990-12-30', blood_group: 'O+', mobile: '9000000001' }, { name: 'B', dob: '2009-01-02' }]),
+  fam('new', 'Thillai nagar', [{ name: 'C', dob: '1960-01-04', blood_group: 'O+' }, { name: 'D' }]),
+], today);
+const names = f => matching(people, f, { today }).map(p => p.name).join('');
+test('ages change on the birthday', () => {
+  assert.equal(ageOf('1990-12-28', today), 36); assert.equal(ageOf('1990-12-29', today), 35); assert.equal(ageOf('', today), null);
+});
+test('filters combine, and dates run over the new year', () => {
+  assert.equal(names({}), 'ABCD'); assert.equal(names({ blood_group: 'O+' }), 'AC'); assert.equal(names({ blood_group: 'O+', checked: 'yes' }), 'A');
+  assert.equal(names({ blood_group: UNKNOWN }), 'BD'); assert.equal(names({ area: 'Thillai Nagar' }), 'ABCD'); assert.equal(names({ age_group: 'Under 18' }), 'B');
+  assert.equal(names({ special: 'Birthday in the next 7 days' }), 'AB'); assert.equal(names({ special: 'Birthday next month' }), 'BC'); assert.equal(names({ special: 'No mobile number' }), 'BCD');
+  assert.equal(names({ text: '90000 a' }), 'A');
+});
+test('counts put blanks last', () => assert.deepEqual(countBy(people, 'blood_group'), [['O+', 2], [UNKNOWN, 2]]));

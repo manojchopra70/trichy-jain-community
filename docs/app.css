@@ -60,3 +60,18 @@ td .muted { font-size: .85rem; } .name { min-height: 0; } .ref, .num { font-vari
 dialog { width: min(560px, calc(100vw - 24px)); max-height: 90vh; overflow-y: auto; border: 0; border-radius: 12px; padding: 22px; color: inherit; } dialog::backdrop { background: rgb(20 24 45 / .55); }
 .contacts { list-style: none; margin: 16px 0; padding: 0; border-top: 1px solid var(--line); } .contacts li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 dialog > button { margin-top: 14px; }
+h3 { font-size: 1rem; margin: 0 0 8px; }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--soft); color: var(--ink); flex-direction: column; align-items: flex-start; font-weight: 500; font-size: .95rem; text-align: left; padding: 14px 16px; justify-content: flex-start; } .tile:hover { background: #e6e9f5; } .tile b { font-size: 1.8rem; line-height: 1.15; }
+.track { display: block; height: 10px; border-radius: 0 4px 4px 0; background: var(--soft); overflow: hidden; } .track i { display: block; height: 100%; background: var(--navy); border-radius: 0 4px 4px 0; }
+.progress { display: flex; align-items: center; gap: 14px; margin-top: 14px; color: var(--muted); font-size: .95rem; } .progress .track { flex: 1; }
+.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 14px; }
+.found { border-top: 1px solid var(--line); padding-top: 8px; } .found p { margin: 0; font-size: 1.1rem; }
+.facets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 32px; margin: 12px 0 28px; } .facet { margin: 0; }
+.barrow { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr 2.6em; gap: 10px; width: 100%; min-height: 36px; padding: 4px 6px; background: none; color: inherit; font-weight: 400; font-size: .95rem; text-align: left; } .barrow:hover { background: var(--soft); } .barrow:hover .track { background: #fff; }
+.barrow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .barrow b { text-align: right; font-variant-numeric: tabular-nums; }
+.barrow[aria-pressed=true] { background: #e2e8ff; font-weight: 700; } .barrow[aria-pressed=true] .track { background: #fff; }
+.facet:has([aria-pressed=true]) [aria-pressed=false] .track i { background: #a3abc9; }
+@media (max-width: 900px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .filters, .facets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .facets { grid-template-columns: 1fr; } }
+td.num a { color: #2b46b0; } .phone-only { display: none; } @media (max-width: 640px) { .phone-only { display: inline-flex; } }

@@ -49,7 +49,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await p.click('text=Add a family member'); await p.locator('details[open]').last().getByLabel('Name (required)').fill('<img src=x onerror=alert(1)>');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll on phone');
   await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you'); await p.screenshot({ path: out + '/phone-thanks.png' });
-  await a.click('nav >> text=Families'); await a.reload(); await a.click('.tabs >> text=To review'); await a.click('button.small');
+  await a.reload(); await a.click('nav >> text=Families'); await a.click('.tabs >> text=To review'); await a.click('button.small');
   await a.waitForSelector('text=What the family changed'); await a.waitForTimeout(200); await a.screenshot({ path: out + '/review.png' });
   console.log(await a.locator('.diff tbody tr').allInnerTexts());
   await a.click('text=Approve and save'); await a.locator('.status.verified').waitFor({ state: 'attached' }).catch(() => {});
@@ -60,13 +60,19 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   // a family removes somebody itself; the office keeps them as a new family
   await p.goto('about:blank'); await p.goto(link); await p.fill('#surname', 'demowala'); await p.fill('#last4', '0002'); await p.click('text=Open my family details');
   p.on('dialog', x => x.accept()); await p.locator('summary').last().click(); await p.locator('text=Remove this person').last().click(); await p.check('#consent'); await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you');
-  await a.reload(); await a.click('button.small'); await a.click('text=Make a new family with them'); await a.waitForSelector('text=New family made'); await a.screenshot({ path: out + '/removed.png' });
-  await a.click('text=Approve and save'); await a.waitForSelector('text=TJ-0004');
+  await a.reload(); await a.click('.tile:has-text("To review")'); await a.click('button.small'); await a.click('text=Make a new family with them'); await a.waitForSelector('text=New family made'); await a.screenshot({ path: out + '/removed.png' });
+  await a.click('text=Approve and save'); await a.click('.tabs >> text=All families'); await a.waitForSelector('text=TJ-0004');
   await a.click('nav >> text=Excel'); const [d] = await Promise.all([a.waitForEvent('download'), a.click('text=Download all')]); await d.saveAs(out + '/export.xlsx');
   await a.click('nav >> text=Settings'); const join = (await a.locator('.linkbox').innerText()); 
   const n = await phone.newPage(); watch(n); await n.goto(join); await n.getByLabel('Name (required)').fill('Test'); await n.getByLabel('Surname').fill('Nahar'); await n.getByLabel('Mobile', { exact: true }).fill('98765 43210');
   await n.check('#consent'); await n.click('button:has-text("Submit details")'); await n.waitForSelector('text=Keep this private link');
-  await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('text=TJ-0005', { state: 'attached' }); await a.screenshot({ path: out + '/list-phone.png' });
+  await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('h1:has-text("Dashboard")'); await a.screenshot({ path: out + '/dash-phone.png', fullPage: true });
+  assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'dashboard sideways scroll');
+  await a.click('.barrow:has-text("O+")'); await a.waitForSelector('text=1 person'); assert.equal(await a.inputValue('#f-blood_group'), 'O+'); assert.equal(await a.locator('tbody tr').count(), 1);
+  const [d2] = await Promise.all([a.waitForEvent('download'), a.click('text=Download this list')]); await d2.saveAs(out + '/selected.xlsx');
+  assert.equal(X.utils.sheet_to_json(X.readFile(out + '/selected.xlsx').Sheets.Members).length, 1);
+  await a.click('tbody .name'); await a.click('text=Back'); await a.waitForSelector('text=1 person'); await a.click('text=Clear filters'); await a.waitForSelector('text=in 5 families');
+  await a.click('nav >> text=Families'); await a.waitForSelector('text=TJ-0005', { state: 'attached' }); await a.screenshot({ path: out + '/list-phone.png' });
   assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'admin sideways scroll');
   console.log('page errors:', problems); await b.close(); server.close(); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

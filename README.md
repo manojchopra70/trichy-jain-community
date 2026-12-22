@@ -1,7 +1,7 @@
 # Trichy Jain Community family directory
 
 - `docs/index.html`: what families see. Opens only with their private link, surname and last 4 digits of a mobile we have.
-- `docs/admin.html`: the office. Send on WhatsApp, review changes, approve, import and download Excel.
+- `docs/admin.html`: the office. Dashboard with filters and counts. Send on WhatsApp, review changes, approve, import and download Excel.
 - `supabase/schema.sql`: the database and all privacy rules.
 
 ## Putting it online (once)

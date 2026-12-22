@@ -1,9 +1,11 @@
 import { $, el, auth, linkFor, refText, copy } from './common.js';
 import { familyForm } from './form.js';
+import { dashboard } from './dashboard.js';
 import { contactOf, contactsOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
 
 const app = $('#app'), nav = $('#nav');
 const STATUS = { new: 'Not sent', sent: 'Waiting for reply', submitted: 'To review', verified: 'Verified' };
+let home = overview; // where Back and Save return to
 let state, filter = 'all', query = '', dirty = false;
 const show = (...n) => { dirty = false; app.replaceChildren(...n.filter(Boolean)); scrollTo(0, 0); };
 const button = (text, onclick, className = 'secondary') => el('button', { type: 'button', className, onclick }, text);
@@ -55,9 +57,14 @@ async function load() { state = await auth.rpc('admin_load'); }
 async function start() {
   if (!auth.session) return login();
   try { await load(); } catch (e) { auth.logout(); return login(e.status === 403 ? 'Your login works, but it has not been given office access yet.' : e.message); }
-  nav.replaceChildren(button('Families', leave(list), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
+  nav.replaceChildren(button('Dashboard', leave(overview), 'link'), button('Families', leave(list), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
     button('Sign out', leave(() => { auth.logout(); location.reload(); }), 'link'));
-  list();
+  overview();
+}
+
+function overview() {
+  home = overview;
+  show(...dashboard(state.households, { openFamilies: s => { filter = s; query = ''; list(); }, openFamily: h => detail(h) }));
 }
 
 const showNumber = n => n.replace(/^91(\d{5})(\d{5})$/, '$1 $2');
@@ -129,6 +136,7 @@ function rows() {
 }
 
 function list() {
+  home = list;
   for (const h of state.households) {
     const d = best(h);
     h.search = [refText(h.ref_no), ...FAMILY_FIELDS.map(f => d.family[f]), ...d.members.flatMap(m => [fullName(m), m.mobile, m.whatsapp, m.email, m.blood_group])].join(' ').toLowerCase();
@@ -139,7 +147,7 @@ function list() {
     el('input', { type: 'search', className: 'search', value: query, placeholder: 'Search name, mobile, area, native place or blood group', 'aria-label': 'Search families', oninput: e => { query = e.target.value; rows(); } }),
     el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Ref', 'Family', 'WhatsApp / mobile', 'Status', ''].map(t => el('th', { scope: 'col' }, t)))), body)), empty);
 }
-const reload = async () => { await load(); list(); };
+const reload = async () => { await load(); home(); };
 
 // What the family changed compared with the approved details.
 function changes(a, b) {
@@ -190,7 +198,7 @@ function splitter(h) {
 
 function detail(h, message) {
   const f = familyForm(h ? h.pending ?? h.data : null, { onchange: () => { dirty = true; } });
-  const parts = [button('Back to families', leave(list), 'link')];
+  const parts = [button('Back', leave(home), 'link')];
   parts.push(el('h1', {}, h ? `${fullName(best(h).members[0])}, ${refText(h.ref_no)}` : 'Add a family'), message && el('p', { className: 'note', role: 'status' }, message));
   if (h) {
     const link = linkFor(h.token);
@@ -258,7 +266,8 @@ function preview(r, out) {
   const go = button(`Import ${r.families.length} families`, () => run(go, async () => {
     if (state.households.length && !confirm(`Add ${r.families.length} more families to the ${state.households.length} already here?`)) return;
     await auth.rpc('admin_import', { p_items: r.families.map(({ data, legacy }) => ({ data, legacy })) });
-    await reload();
+    await load();
+    list();
   }), 'primary');
   out.replaceChildren(el('p', {}, `Found ${r.families.length} families with ${n} people in "${r.sheet}".`),
     r.issues.length > 0 && el('details', { className: 'legacy' }, el('summary', {}, `${r.issues.length} things need checking`),
