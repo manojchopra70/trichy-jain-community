@@ -18,3 +18,8 @@ test('filters combine, and dates run over the new year', () => {
   assert.equal(names({ text: '90000 a' }), 'A');
 });
 test('counts put blanks last', () => assert.deepEqual(countBy(people, 'blood_group'), [['O+', 2], [UNKNOWN, 2]]));
+test('Kotadia and Kotadiya count as one surname but keep their spelling', () => {
+  const k = peopleOf([fam('new', '', [{ name: 'A', surname: 'Kotadia' }, { name: 'B', surname: 'Kotadiya' }, { name: 'C', surname: 'Kothari' }])], today);
+  assert.deepEqual(countBy(k, 'surname_group'), [['Kotadiya', 2], ['Kothari', 1]]);
+  assert.deepEqual(matching(k, { surname_group: 'Kotadiya' }).map(p => p.surname), ['Kotadia', 'Kotadiya']);
+});

@@ -8,6 +8,10 @@ const AREAS = { thillainagar: 'Thillai Nagar', thillatinagar: 'Thillai Nagar', s
   chinnakadaistreet: 'Chinna Kadai Street', beemnagar: 'Bheema Nagar', bheemanagar: 'Bheema Nagar' };
 export const areaOf = f => AREAS[letters(f.address3)] ?? (f.address3 || '');
 
+// Spellings of one surname, counted together. Each person keeps their own spelling.
+const SURNAMES = { kotadia: 'Kotadiya', kotadiya: 'Kotadiya' };
+export const surnameGroup = s => SURNAMES[letters(s)] ?? (s || '');
+
 export const AGES = ['Under 18', '18 to 30', '31 to 45', '46 to 60', 'Above 60'];
 export function ageOf(dob, today = new Date()) {
   if (!dob) return null;
@@ -37,7 +41,7 @@ export const SPECIAL = {
 
 export const UNKNOWN = '?'; // the filter value for "not filled in"
 export const FILTERS = [ // field, label
-  ['surname', 'Surname'], ['blood_group', 'Blood group'], ['age_group', 'Age'], ['gender', 'Gender'], ['marital_status', 'Marital status'],
+  ['surname_group', 'Surname'], ['blood_group', 'Blood group'], ['age_group', 'Age'], ['gender', 'Gender'], ['marital_status', 'Marital status'],
   ['sampradaya', 'Sampradaya'], ['area', 'Area'], ['native_place', 'Native place'], ['native_state', 'Native state'],
 ];
 
@@ -46,7 +50,7 @@ export function peopleOf(households, today = new Date()) {
     const { family, members } = h.data ?? h.pending;
     return members.map(m => {
       const age = ageOf(m.dob, today);
-      return { ...m, h, member: m, age, age_group: ageGroup(age), area: areaOf(family), phone: m.whatsapp || m.mobile,
+      return { ...m, h, member: m, age, age_group: ageGroup(age), area: areaOf(family), surname_group: surnameGroup(m.surname), phone: m.whatsapp || m.mobile,
         sampradaya: family.sampradaya, native_place: family.native_place, native_state: family.native_state,
         text: [m.name, m.surname, m.relative_name, m.mobile, mobileOf(m.whatsapp), m.email, family.address1, family.address2, family.address3, family.pincode].join(' ').toLowerCase() };
     });

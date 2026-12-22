@@ -65,7 +65,7 @@ export function dashboard(households, { openFamilies, openFamily }) {
         el('div', { className: 'actions' }, active > 0 && el('button', { type: 'button', className: 'link', onclick: () => { f = {}; limit = PAGE; for (const c of Object.values(controls)) c.value = ''; draw(); } }, 'Clear filters'), save,
         el('button', { type: 'button', className: 'secondary phone-only', onclick: () => document.getElementById('people').scrollIntoView() }, 'See the names'))),
       el('div', { className: 'facets' }, facet('blood_group', 'Blood group'), facet('area', 'Area'), facet('native_place', 'Native place'),
-        facet('sampradaya', 'Sampradaya'), facet('age_group', 'Age', AGES), facet('surname', 'Surname')),
+        facet('sampradaya', 'Sampradaya'), facet('age_group', 'Age', AGES), facet('surname_group', 'Surname')),
       el('h2', { id: 'people' }, 'People'),
       hits.length ? el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Ref', 'Name', 'Mobile', 'Blood group', 'WhatsApp'].map(t => el('th', { scope: 'col' }, t)))), el('tbody', {}, hits.slice(0, limit).map(row))))
         : el('p', { className: 'muted' }, 'Nobody matches these filters.'),
