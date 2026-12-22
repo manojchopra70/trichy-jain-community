@@ -24,7 +24,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await ctx.route('https://wa.me/**', r => r.fulfill({ body: 'wa' }));
   const row = a.locator('tr', { hasText: 'TJ-0002' });
   await row.locator('.wa').click(); const box = a.locator('dialog'); assert.equal(await box.locator('li').count(), 2);
-  assert.match(decodeURIComponent(await box.locator('li', { hasText: 'Demo Wife T' }).locator('.wa').getAttribute('href')), /919000000003.*Jinendra Demo Wife T ji/s);
+  assert.match(decodeURIComponent(await box.locator('li', { hasText: 'Demo Wife T' }).locator('.wa').getAttribute('href')), /919000000003.*Jinendra Demo Wife T Demowala ji.*Surname: \*Demowala\*/s);
   await a.screenshot({ path: out + '/choose.png' });
   const send = box.locator('li', { hasText: 'Tester K' }).locator('.wa'); const href = await send.getAttribute('href'); const msg = decodeURIComponent(href.split('text=')[1]);
   console.log(href.slice(0, 26), '\n' + msg.replace(/[0-9a-f]{32}/, '<token>'));
@@ -45,12 +45,17 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await p.check('#consent'); await p.click('button:has-text("Submit details")');
   await p.waitForSelector('text=This date does not exist'); await p.waitForSelector('text=check this email');
   await one.locator('.date').nth(1).locator('select').nth(0).selectOption('12'); await one.getByLabel('Email').fill('tester@example.com');
+  await one.locator('input[type=file]').first().setInputFiles({ name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); await one.getByText('cannot be opened as a photo').waitFor();
+  const shot = await p.screenshot(); // any picture will do
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), one.getByText('Take a selfie').click()]); await fc.setFiles({ name: 'me.png', mimeType: 'image/png', buffer: shot });
+  await one.locator('.photo img').waitFor(); assert.ok(await one.locator('.photo img').evaluate(i => i.decode().then(() => Math.max(i.naturalWidth, i.naturalHeight) === 480 && i.src.length < 100000)));
   await one.locator('summary').scrollIntoViewIfNeeded(); await p.screenshot({ path: out + '/phone-person.png' });
   await p.click('text=Add a family member'); await p.locator('details[open]').last().getByLabel('Name (required)').fill('<img src=x onerror=alert(1)>');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll on phone');
   await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you'); await p.screenshot({ path: out + '/phone-thanks.png' });
   await a.reload(); await a.click('nav >> text=Families'); await a.click('.tabs >> text=To review'); await a.click('button.small');
   await a.waitForSelector('text=What the family changed'); await a.waitForTimeout(200); await a.screenshot({ path: out + '/review.png' });
+  await a.locator('.diff tr', { hasText: 'New photo' }).waitFor(); await a.locator('.thumb:visible').waitFor(); assert.ok(await a.locator('.thumb:visible').evaluate(i => i.decode().then(() => i.naturalWidth > 0)));
   console.log(await a.locator('.diff tbody tr').allInnerTexts());
   await a.click('text=Approve and save'); await a.locator('.status.verified').waitFor({ state: 'attached' }).catch(() => {});
   await a.click('.tabs >> text=All families'); await a.waitForSelector('.status.verified'); await a.screenshot({ path: out + '/list.png' });

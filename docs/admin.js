@@ -81,8 +81,11 @@ async function markSent(h) {
   } catch (x) { alert(`WhatsApp opened, but the status could not be saved: ${x.message}`); }
 }
 
+// The surname a family must type to open its link, exactly as we have it.
+const surnameOf = (h, c) => [c.people[0], ...best(h).members].map(m => m.surname || m.name).find(s => s.replace(/\P{L}/gu, '').length > 1) ?? '';
+
 function waLink(h, c, label, after) {
-  const text = state.settings.message.replaceAll('{name}', `${c.name} ji`).replaceAll('{community}', state.settings.community)
+  const text = state.settings.message.replaceAll('{name}', `${fullName(c.people[0])} ji`).replaceAll('{surname}', surnameOf(h, c)).replaceAll('{community}', state.settings.community)
     .replaceAll('{ref}', refText(h.ref_no)).replaceAll('{link}', linkFor(h.token));
   return el('a', { className: 'wa', target: '_blank', rel: 'noopener', href: `https://wa.me/${c.number}?text=${encodeURIComponent(text)}`,
     onclick: () => { markSent(h); after?.(); } }, label);
@@ -159,7 +162,12 @@ function changes(a, b) {
   // Match people by name first, then by date of birth, then by mobile, so a corrected spelling is not shown as a new person.
   for (const same of [(x, y) => x.name.toLowerCase() === y.name.toLowerCase(), (x, y) => x.dob && x.dob === y.dob, (x, y) => x.mobile && x.mobile === y.mobile])
     for (const m of b.members) if (!pairs.has(m)) { const i = left.findIndex(x => same(x, m)); if (i >= 0) pairs.set(m, left.splice(i, 1)[0]); }
-  for (const m of b.members) pairs.has(m) ? cmp(fullName(m), MEMBER_FIELDS, pairs.get(m), m) : out.push([fullName(m), 'Person', '', 'Added']);
+  for (const m of b.members) {
+    const old = pairs.get(m);
+    if (!old) { out.push([fullName(m), 'Person', '', 'Added']); continue; }
+    cmp(fullName(m), MEMBER_FIELDS, old, m);
+    if ((old.photo ?? '') !== (m.photo ?? '')) out.push([fullName(m), 'Photo', old.photo ? 'Earlier photo' : 'blank', m.photo ? 'New photo (see below)' : 'Removed']);
+  }
   for (const m of left) out.push([fullName(m), 'Person', '', 'Removed']);
   return { list: out, removed: left };
 }
@@ -199,6 +207,7 @@ function splitter(h) {
 
 function detail(h, message) {
   const f = familyForm(h ? h.pending ?? h.data : null, { onchange: () => { dirty = true; } });
+  if (h && [h.data, h.pending].some(d => d?.members.some(m => m.photo))) auth.rpc('admin_photos', { p_id: h.id }).then(f.photos, () => f.photos({}));
   const parts = [button('Back', leave(home), 'link')];
   parts.push(el('h1', {}, h ? `${fullName(best(h).members[0])}, ${refText(h.ref_no)}` : 'Add a family'), message && el('p', { className: 'note', role: 'status' }, message));
   if (h) {
@@ -255,7 +264,7 @@ function excel() {
     catch (e) { out.replaceChildren(el('p', { className: 'err', role: 'alert' }, e.message)); }
   } });
   show(el('h1', {}, 'Excel'),
-    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included.'), down),
+    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included. Photos are not part of the Excel file.'), down),
     el('section', {}, el('h2', {}, 'Bring in a sheet'),
       el('p', {}, 'Needs one row for each person, with a family number in the first column. Your old sheet already has this.'),
       state.households.length > 0 && el('p', { className: 'note' }, `${state.households.length} families are already here. Importing adds new families; it does not update existing ones.`),
@@ -287,7 +296,7 @@ function settings() {
   show(el('h1', {}, 'Settings'),
     el('section', {}, el('h2', {}, 'WhatsApp message'),
       el('div', { className: 'field' }, el('label', { htmlFor: 'cname' }, 'Community name'), name),
-      el('div', { className: 'field' }, el('label', { htmlFor: 'msg' }, 'Message'), msg, el('p', { className: 'hint' }, '{name}, {community}, {ref} and {link} are filled in for each family. Do not add the surname: families are asked for it to open their link.')), el('div', {}, save)),
+      el('div', { className: 'field' }, el('label', { htmlFor: 'msg' }, 'Message'), msg, el('p', { className: 'hint' }, '{name}, {surname}, {community}, {ref} and {link} are filled in for each family. Do not add the 4 digits: they keep the details private if a message is forwarded.')), el('div', {}, save)),
     el('section', {}, el('h2', {}, 'Families not in the list'), el('p', {}, 'Send this link to families who are new or missing. They fill in an empty form and you approve it. It shows nobody\'s details.'),
       el('p', { className: 'linkbox' }, link), el('div', { className: 'actions' }, cp, el('div', {}, reset))));
 }

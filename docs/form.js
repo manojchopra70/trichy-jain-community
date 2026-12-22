@@ -1,5 +1,6 @@
 // The family form, used by families and by the admin.
 import { el } from './common.js';
+import { photoField } from './photo.js';
 import { OPTIONS, LABELS, FAMILY_FIELDS, MEMBER_FIELDS, mobileOf, whatsappNumber, validDate } from './convert.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -75,7 +76,7 @@ export function familyForm(data, { onchange } = {}) {
   const list = el('div', { className: 'people' });
 
   function person(m = {}, open = false) {
-    const p = { fields: {} };
+    const p = { fields: {}, photo: photoField(id('p'), m.photo, () => onchange?.()) };
     const title = el('span', { className: 'who' }), sub = el('span', { className: 'sub' });
     const retitle = () => {
       const v = n => p.fields[n].get();
@@ -99,8 +100,8 @@ export function familyForm(data, { onchange } = {}) {
     const same = el('button', { type: 'button', className: 'link', onclick: () => { F.whatsapp.focus.value = F.mobile.get(); onchange?.(); } }, 'Same as mobile');
     F.whatsapp.wrap.insertBefore(same, F.whatsapp.wrap.querySelector('.err'));
     p.node = el('details', { className: 'person', open },
-      el('summary', {}, title, sub),
-      el('div', { className: 'grid' }, MEMBER_FIELDS.map(n => F[n].wrap)),
+      el('summary', {}, p.photo.thumb, title, sub),
+      el('div', { className: 'grid' }, p.photo.node, MEMBER_FIELDS.map(n => F[n].wrap)),
       el('button', { type: 'button', className: 'link danger', onclick: () => {
         if (people.length === 1) return alert('A family needs at least one person.');
         if (!confirm(`Remove ${title.textContent} from this family?`)) return;
@@ -128,7 +129,7 @@ export function familyForm(data, { onchange } = {}) {
 
   const read = () => ({
     family: Object.fromEntries(FAMILY_FIELDS.map(n => [n, fam[n].get()])),
-    members: people.map(p => Object.fromEntries(MEMBER_FIELDS.map(n => [n, n === 'anniversary' && p.fields.anniversary.wrap.hidden ? '' : p.fields[n].get()]))),
+    members: people.map(p => ({ ...(p.photo.get() && { photo: p.photo.get() }), ...Object.fromEntries(MEMBER_FIELDS.map(n => [n, n === 'anniversary' && p.fields.anniversary.wrap.hidden ? '' : p.fields[n].get()])) })),
   });
 
   // Shows problems beside the fields and moves to the first one.
@@ -152,5 +153,5 @@ export function familyForm(data, { onchange } = {}) {
     for (const m of d.members) for (const k of ['mobile', 'whatsapp']) m[k] = mobileOf(m[k]) || m[k];
     return d;
   }
-  return { node, read, check };
+  return { node, read, check, photos: map => people.forEach(p => p.photo.load(map)) };
 }

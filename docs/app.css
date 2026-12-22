@@ -76,3 +76,5 @@ h3 { font-size: 1rem; margin: 0 0 8px; }
 @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .facets { grid-template-columns: 1fr; } }
 td.num a { color: #2b46b0; } .phone-only { display: none; } @media (max-width: 640px) { .phone-only { display: inline-flex; } }
 .update { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; border-radius: 0; }
+.photo { display: flex; gap: 16px; align-items: center; } .photo > img, .photo > .none { width: 96px; height: 96px; flex: none; border-radius: 8px; object-fit: cover; background: var(--soft); } .photo > .none { display: grid; place-items: center; text-align: center; color: var(--muted); font-size: .8rem; }
+.photo .actions { margin: 0; gap: 8px 12px; } .thumb { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; vertical-align: middle; margin-right: 10px; }

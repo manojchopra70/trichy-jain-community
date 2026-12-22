@@ -11,7 +11,7 @@ const MESSAGES = {
   invalid: 'This link is not valid any more. Please ask the community office for a new link.',
   locked: 'Too many wrong tries. For your family\'s safety this link is locked for 30 minutes. Please try again later or contact the community office.',
   busy: 'Many families are registering just now. Please try again after an hour.',
-  wrong: 'These do not match our records. Use the family surname and a mobile number we already have, such as the one this message came to. If it still does not work, please contact the community office.',
+  wrong: 'These do not match our records. Type the surname as shown in the WhatsApp message, and the last 4 digits of the mobile number the message came to. If it still does not work, please contact the community office.',
 };
 
 const plain = (title, text) => show(el('h1', {}, title), el('p', {}, text));
@@ -32,8 +32,8 @@ function askWho() {
     } catch (x) { err.textContent = x.message; }
     go.disabled = false;
   } },
-  el('div', { className: 'field' }, el('label', { htmlFor: 'surname' }, 'Family surname'), surname),
-  el('div', { className: 'field' }, el('label', { htmlFor: 'last4' }, 'Last 4 digits of your mobile number'), last4),
+  el('div', { className: 'field' }, el('label', { htmlFor: 'surname' }, 'Family surname'), surname, el('p', { className: 'hint' }, 'Type it as shown in the WhatsApp message.')),
+  el('div', { className: 'field' }, el('label', { htmlFor: 'last4' }, 'Last 4 digits of your mobile number'), last4, el('p', { className: 'hint' }, 'The number on which you received the message.')),
   err, go);
   show(el('h1', {}, 'Jai Jinendra'), el('p', {}, 'Please confirm two things so that only your family can see your details.'), form);
 }
@@ -43,6 +43,7 @@ function edit(r, who) {
   const warn = e => { if (dirty) e.preventDefault(); };
   addEventListener('beforeunload', warn);
   const f = familyForm(r?.data, { onchange: () => { dirty = true; } });
+  f.photos?.(r?.photos ?? {});
   const consent = el('input', { type: 'checkbox', id: 'consent', required: true });
   const err = el('p', { className: 'err', role: 'alert' });
   const send = el('button', { className: 'primary' }, 'Submit details');

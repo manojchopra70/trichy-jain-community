@@ -21,6 +21,12 @@ create table settings (
 We are updating the {community} records. Please open your private link, check your family''s details, correct or add anything needed, and press Submit:
 {link}
 
+To open it, please type:
+Surname: *{surname}*
+Number: the last 4 digits of the mobile number on which you received this message
+
+You may also add a photo of each family member if you wish. It is not compulsory.
+
 Your reference number is {ref}. This link is only for your family, so please do not forward it.'
 );
 insert into settings default values;
@@ -50,11 +56,20 @@ create table revisions (
 );
 create index on revisions (household_id);
 
+-- Small JPEGs, kept apart so that lists stay fast. A member's "photo" is the id of a row here.
+create table photos (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade deferrable initially deferred,
+  img text not null
+);
+create index on photos (household_id);
+
 alter table admins enable row level security;
 alter table settings enable row level security;
 alter table households enable row level security;
 alter table revisions enable row level security;
-revoke all on admins, settings, households, revisions from public, anon, authenticated;
+alter table photos enable row level security;
+revoke all on admins, settings, households, revisions, photos from public, anon, authenticated;
 
 -- ---------- helpers ----------
 
@@ -94,6 +109,48 @@ begin
     'members', ms);
 end $$;
 
+-- Cleans the details and stores new photos. A family can only refer to its own photos;
+-- when the office moves a person to another family, the photo is copied there.
+create function _keep(p_id uuid, p_data jsonb, p_office boolean) returns jsonb
+language plpgsql set search_path = public as $$
+declare d jsonb := _clean(p_data); v text; n uuid;
+begin
+  for i in 0 .. jsonb_array_length(d -> 'members') - 1 loop
+    v := p_data #>> array['members', i::text, 'photo'];
+    n := null;
+    if v like 'data:%' then
+      if length(v) > 100000 or v !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$' then
+        raise exception 'This photo cannot be used. Please choose another one.';
+      end if;
+      if not p_office and pg_total_relation_size('photos') > 300 * 1024 * 1024 then
+        raise exception 'New photos cannot be saved just now. Please remove the photo and submit again.';
+      end if;
+      insert into photos (household_id, img) values (p_id, v) returning id into n;
+    elsif v <> '' then
+      select id into n from photos where id::text = v and household_id = p_id;
+      if n is null and p_office then
+        insert into photos (household_id, img) select p_id, img from photos where id::text = v returning id into n;
+      end if;
+    end if;
+    if n is not null then d := jsonb_set(d, array['members', i::text, 'photo'], to_jsonb(n::text)); end if;
+  end loop;
+  return d;
+end $$;
+
+create function _photo_map(p_id uuid) returns jsonb language sql stable set search_path = public as $$
+  select coalesce(jsonb_object_agg(id, img), '{}') from photos where household_id = p_id
+$$;
+
+-- A replaced or removed photo is really deleted, not kept in the history.
+create function _tidy_photos() returns trigger language plpgsql set search_path = public as $$
+begin
+  delete from photos where household_id = new.id and id::text not in (
+    select m ->> 'photo' from jsonb_array_elements(coalesce(new.data -> 'members', '[]') || coalesce(new.pending -> 'members', '[]')) m
+    where m ->> 'photo' is not null);
+  return null;
+end $$;
+create trigger tidy_photos after update of data, pending on households for each row execute function _tidy_photos();
+
 create function _norm(t text) returns text language sql immutable set search_path = public as $$
   select regexp_replace(left(regexp_replace(lower(coalesce(t, '')), '[^[:alpha:]]', '', 'g'), 3), '^gul$', 'gol') -- Gulecha = Golecha
 $$;
@@ -109,6 +166,7 @@ begin
   ), names as (
     select _norm(w) n from m,
       regexp_split_to_table(case when x ->> 'surname' <> '' then x ->> 'surname' else x ->> 'name' end, '[\s.]+') w
+    union select _norm(case when x ->> 'surname' <> '' then x ->> 'surname' else x ->> 'name' end) from m
   ), nums as (
     select right(regexp_replace(v, '\D', '', 'g'), 4) n
     from m, unnest(array[x ->> 'mobile', x ->> 'whatsapp']) v
@@ -149,7 +207,7 @@ declare g jsonb := _gate(p_token, p_surname, p_last4); h households;
 begin
   if g is not null then return g; end if;
   select * into h from households where token = p_token;
-  return jsonb_build_object('state', 'ok', 'ref', h.ref_no, 'status', h.status, 'data', coalesce(h.pending, h.data));
+  return jsonb_build_object('state', 'ok', 'ref', h.ref_no, 'status', h.status, 'data', coalesce(h.pending, h.data), 'photos', _photo_map(h.id));
 end $$;
 
 create function family_submit(p_token text, p_surname text, p_last4 text, p_data jsonb) returns jsonb
@@ -157,16 +215,16 @@ language plpgsql security definer set search_path = public as $$
 declare g jsonb := _gate(p_token, p_surname, p_last4); d jsonb; h households;
 begin
   if g is not null then return g; end if;
-  d := _clean(p_data);
-  update households set pending = d, status = 'submitted', submitted_at = clock_timestamp()
-    where token = p_token returning * into h;
+  select * into h from households where token = p_token;
+  d := _keep(h.id, p_data, false);
+  update households set pending = d, status = 'submitted', submitted_at = clock_timestamp() where id = h.id;
   insert into revisions (household_id, data) values (h.id, d);
   return jsonb_build_object('state', 'ok', 'ref', h.ref_no);
 end $$;
 
 create function family_register(p_code text, p_data jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare d jsonb; h households;
+declare r uuid := gen_random_uuid(); d jsonb; h households;
 begin
   if not exists (select 1 from settings where join_code = p_code) then
     return jsonb_build_object('state', 'invalid');
@@ -174,8 +232,8 @@ begin
   if (select count(*) from households where created_at > now() - interval '1 hour' and data is null) >= 100 then
     return jsonb_build_object('state', 'busy');
   end if;
-  d := _clean(p_data);
-  insert into households (pending, status, submitted_at) values (d, 'submitted', clock_timestamp()) returning * into h;
+  d := _keep(r, p_data, false);
+  insert into households (id, pending, status, submitted_at) values (r, d, 'submitted', clock_timestamp()) returning * into h;
   insert into revisions (household_id, data) values (h.id, d);
   return jsonb_build_object('state', 'ok', 'ref', h.ref_no, 'token', h.token);
 end $$;
@@ -199,14 +257,21 @@ begin
     'households', coalesce((select jsonb_agg(to_jsonb(h) - 'fails' order by h.ref_no) from households h), '[]'));
 end $$;
 
-create function admin_save(p_id uuid, p_data jsonb) returns uuid   -- p_id null = add a new family
+create function admin_photos(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare d jsonb; r uuid;
 begin
   perform _require_admin();
-  d := _clean(p_data);
+  return _photo_map(p_id);
+end $$;
+
+create function admin_save(p_id uuid, p_data jsonb) returns uuid   -- p_id null = add a new family
+language plpgsql security definer set search_path = public as $$
+declare r uuid := coalesce(p_id, gen_random_uuid()); d jsonb;
+begin
+  perform _require_admin();
+  d := _keep(r, p_data, true);
   if p_id is null then
-    insert into households (data) values (d) returning id into r;
+    insert into households (id, data) values (r, d);
   else
     update households set data = d where id = p_id and pending is null returning id into r;
     if r is null then raise exception 'This family has just sent new details. Reload and review them first.'; end if;
@@ -220,7 +285,7 @@ language plpgsql security definer set search_path = public as $$
 declare d jsonb;
 begin
   perform _require_admin();
-  d := _clean(p_data);
+  d := _keep(p_id, p_data, true);
   update households set data = d, pending = null, status = 'verified', verified_at = now()
     where id = p_id and pending is not null and submitted_at = p_submitted_at;
   if not found then raise exception 'This family has sent newer details. Reload and review them again.'; end if;
@@ -283,7 +348,7 @@ end $$;
 -- p_before is what the office saw, so a change made meanwhile is never lost.
 create function admin_split(p_id uuid, p_before jsonb, p_moving int[]) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare h households; go jsonb; stay jsonb; r uuid;
+declare h households; go jsonb; stay jsonb; r uuid := gen_random_uuid();
 begin
   perform _require_admin();
   select * into h from households where id = p_id for update;
@@ -293,9 +358,9 @@ begin
   select jsonb_agg(m order by i) filter (where i - 1 = any(p_moving)), jsonb_agg(m order by i) filter (where i - 1 <> all(p_moving))
     into go, stay from jsonb_array_elements(h.data -> 'members') with ordinality x(m, i);
   if go is null or stay is null then raise exception 'Choose at least one person to move and leave at least one.'; end if;
-  insert into households (data) values (_clean(jsonb_build_object('members', go, 'family',
+  insert into households (id, data) values (r, _keep(r, jsonb_build_object('members', go, 'family',
     jsonb_build_object('sampradaya', h.data #> '{family,sampradaya}', 'native_place', h.data #> '{family,native_place}',
-      'native_state', h.data #> '{family,native_state}')))) returning id into r;
+      'native_state', h.data #> '{family,native_state}')), true));
   update households set data = jsonb_set(data, '{members}', stay) where id = p_id;
   insert into revisions (household_id, by_admin, data) select id, auth.uid(), data from households where id in (p_id, r);
   return r;

@@ -9,7 +9,7 @@ const [a, b] = await load();
 const who = (h, s, l) => ({ p_token: h.token, p_surname: s, p_last4: l });
 
 test('nobody can read or write tables directly, or call office functions', async () => {
-  for (const uid of [null, OUTSIDER, ADMIN]) for (const t of ['households', 'settings', 'admins', 'revisions']) {
+  for (const uid of [null, OUTSIDER, ADMIN]) for (const t of ['households', 'settings', 'admins', 'revisions', 'photos']) {
     await assert.rejects(db.as(uid, `select * from ${t}`), /permission denied/);
     await assert.rejects(db.as(uid, `delete from ${t}`), /permission denied/);
   }
@@ -75,4 +75,34 @@ test('a Golecha family can also type Gulecha', async () => {
   const h = (await load()).find(x => x.id === id);
   assert.equal((await db.call(null, 'family_open', who(h, 'Gulecha', '0033'))).state, 'ok');
   assert.equal((await db.call(null, 'family_open', who(h, 'Gandhi', '0033'))).state, 'wrong');
+});
+test('photos: optional, own family only, moved with a separated person, deleted when replaced', async () => {
+  const pic = x => `data:image/jpeg;base64,${Buffer.from(x).toString('base64')}`;
+  const two = p => ({ family: {}, members: [{ name: 'Pa', surname: 'Lodha', mobile: '9000000044' }, { name: 'Son', surname: 'Lodha', mobile: '9000000055', photo: p }] });
+  const mk = d => db.call(ADMIN, 'admin_save', { p_id: null, p_data: d });
+  const id = await mk(two('')), other = await mk(two(pic('other')));
+  const get = async x => (await load()).find(h => h.id === x);
+  const count = async () => (await db.query('select count(*)::int n from photos')).rows[0].n;
+  const h = await get(id), foreign = (await get(other)).data.members[1].photo;
+  assert.equal('photo' in h.data.members[1], false); assert.match(foreign, /^[0-9a-f-]{36}$/);
+  const send = p => db.call(null, 'family_submit', { ...who(h, 'Lodha', '0044'), p_data: two(p) });
+  await send(foreign); assert.equal((await get(id)).pending.members[1].photo, undefined, 'cannot take the photo of another family');
+  for (const bad of ['data:text/html;base64,AAAA', 'data:image/jpeg;base64,"><b>', pic('x'.repeat(90000))]) await assert.rejects(send(bad), /cannot be used/);
+  await send(pic('one')); await send(pic('two')); assert.equal(await count(), 2, 'the replaced photo is gone');
+  let r = await db.call(null, 'family_open', who(h, 'Lodha', '0044')); assert.deepEqual(Object.values(r.photos), [pic('two')]);
+  assert.equal((await db.call(null, 'family_open', who(h, 'Lodha', '9999'))).photos, undefined);
+  await assert.rejects(db.call(OUTSIDER, 'admin_photos', { p_id: id }), /not an admin/);
+  let x = await get(id); await db.call(ADMIN, 'admin_approve', { p_id: id, p_submitted_at: x.submitted_at, p_data: x.pending });
+  x = await get(id); const moved = await db.call(ADMIN, 'admin_split', { p_id: id, p_before: x.data, p_moving: [1] });
+  assert.deepEqual(Object.values(await db.call(ADMIN, 'admin_photos', { p_id: moved })), [pic('two')]);
+  assert.deepEqual(await db.call(ADMIN, 'admin_photos', { p_id: id }), {});
+  await db.call(ADMIN, 'admin_delete', { p_id: moved }); await db.call(ADMIN, 'admin_delete', { p_id: other }); assert.equal(await count(), 0);
+  const { settings } = await db.call(ADMIN, 'admin_load');
+  const n = await db.call(null, 'family_register', { p_code: settings.join_code, p_data: two(pic('new')) });
+  assert.deepEqual(Object.values((await db.call(null, 'family_open', who(n, 'Lodha', '0044'))).photos), [pic('new')]);
+});
+test('a surname with initials opens when typed exactly as shown', async () => {
+  const id = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: fam('T', 'A. B. Jain', '9000000066') });
+  const h = (await load()).find(x => x.id === id);
+  for (const s of ['A. B. Jain', 'Jain']) assert.equal((await db.call(null, 'family_open', who(h, s, '0066'))).state, 'ok');
 });
