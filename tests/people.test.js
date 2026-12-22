@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { peopleOf, matching, countBy, ageOf, UNKNOWN } from '../docs/people.js';
+import { surnameGroup, peopleOf, matching, countBy, ageOf, UNKNOWN } from '../docs/people.js';
 const today = new Date(2026, 11, 28);
 const fam = (status, address3, members) => ({ status, data: { family: { address3, sampradaya: '' }, members } });
 const people = peopleOf([
@@ -22,4 +22,9 @@ test('Kotadia and Kotadiya count as one surname but keep their spelling', () => 
   const k = peopleOf([fam('new', '', [{ name: 'A', surname: 'Kotadia' }, { name: 'B', surname: 'Kotadiya' }, { name: 'C', surname: 'Kothari' }])], today);
   assert.deepEqual(countBy(k, 'surname_group'), [['Kotadiya', 2], ['Kothari', 1]]);
   assert.deepEqual(matching(k, { surname_group: 'Kotadiya' }).map(p => p.surname), ['Kotadia', 'Kotadiya']);
+});
+test('other spellings go to the correct surname, different surnames stay apart', () => {
+  const g = l => l.split(',').map(surnameGroup).join();
+  assert.equal(g('Parekh,Gulecha,Chajed,Rakhecha,Sri Srimal,Gidiya,Balgotha,Bhanshali,Sethiya'), 'Parakh,Golecha,Chajjed,Rakecha,Srisrimal,Gidia,Balgota,Bhansali,Sethia');
+  assert.equal(g('parakh,Gadiya,Bhandari,Sheth,Kothari,'), 'Parakh,Gadiya,Bhandari,Sheth,Kothari,');
 });

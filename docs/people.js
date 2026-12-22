@@ -9,7 +9,11 @@ const AREAS = { thillainagar: 'Thillai Nagar', thillatinagar: 'Thillai Nagar', s
 export const areaOf = f => AREAS[letters(f.address3)] ?? (f.address3 || '');
 
 // Spellings of one surname, counted together. Each person keeps their own spelling.
-const SURNAMES = { kotadia: 'Kotadiya', kotadiya: 'Kotadiya' };
+const SPELLINGS = { // correct spelling: other spellings
+  Kotadiya: 'kotadia', Parakh: 'parekh', Golecha: 'gulecha', Chajjed: 'chajed', Rakecha: 'rakhecha', Srisrimal: 'srisrimal',
+  Gidia: 'gidiya', Balgota: 'balgotha', Bhansali: 'bhanshali', Sethia: 'sethiya',
+};
+const SURNAMES = Object.fromEntries(Object.entries(SPELLINGS).flatMap(([k, v]) => [[letters(k), k], [v, k]]));
 export const surnameGroup = s => SURNAMES[letters(s)] ?? (s || '');
 
 export const AGES = ['Under 18', '18 to 30', '31 to 45', '46 to 60', 'Above 60'];
