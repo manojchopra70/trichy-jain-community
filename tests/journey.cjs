@@ -48,7 +48,8 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await one.locator('input[type=file]').first().setInputFiles({ name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); await one.getByText('cannot be opened as a photo').waitFor();
   const shot = await p.screenshot(); // any picture will do
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), one.getByText('Take a selfie').click()]); await fc.setFiles({ name: 'me.png', mimeType: 'image/png', buffer: shot });
-  await one.locator('.photo img').waitFor(); assert.ok(await one.locator('.photo img').evaluate(i => i.decode().then(() => Math.max(i.naturalWidth, i.naturalHeight) === 480 && i.src.length < 100000)));
+  await one.locator('.photo img').waitFor(); assert.ok(await one.locator('.photo img').evaluate(i => i.decode().then(() => i.naturalWidth === 480 && i.naturalHeight === 480 && i.src.length < 100000)));
+  const before = await one.locator('.photo img').getAttribute('src'); await one.locator('.move input').fill('100'); assert.notEqual(await one.locator('.photo img').getAttribute('src'), before);
   await one.locator('summary').scrollIntoViewIfNeeded(); await p.screenshot({ path: out + '/phone-person.png' });
   await p.click('text=Add a family member'); await p.locator('details[open]').last().getByLabel('Name (required)').fill('<img src=x onerror=alert(1)>');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll on phone');
