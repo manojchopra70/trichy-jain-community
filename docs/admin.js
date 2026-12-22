@@ -28,14 +28,33 @@ function login(message) {
   show(el('form', { className: 'login', onsubmit: e => { e.preventDefault(); run(go, async () => { await auth.login(email.value, pw.value); await start(); }); } },
     el('h1', {}, 'Office sign in'), message && el('p', { className: 'err' }, message),
     el('div', { className: 'field' }, el('label', { htmlFor: 'email' }, 'Email'), email),
-    el('div', { className: 'field' }, el('label', { htmlFor: 'pw' }, 'Password'), pw), go));
+    el('div', { className: 'field' }, el('label', { htmlFor: 'pw' }, 'Password'), pw), go, el('div', {}, button('First time? Create your login', signup, 'link'))));
+}
+
+// Only makes a login. It sees nothing until it is added to the admins table.
+function signup() {
+  const input = (id, type, autocomplete, extra) => el('input', { id, type, autocomplete, required: true, ...extra });
+  const email = input('email', 'email', 'username');
+  const pw = input('pw', 'password', 'new-password', { minLength: 12 }), again = input('again', 'password', 'new-password');
+  const go = el('button', { className: 'primary' }, 'Create login');
+  const field = (text, node, hint) => el('div', { className: 'field' }, el('label', { htmlFor: node.id }, text), node, hint && el('p', { className: 'hint' }, hint));
+  show(el('form', { className: 'login', onsubmit: e => { e.preventDefault(); run(go, async () => {
+    if (pw.value !== again.value) throw new Error('The two passwords are not the same.');
+    await auth.signup(email.value.trim(), pw.value);
+    show(el('div', { className: 'login' }, el('h1', {}, 'Check your email'),
+      el('p', {}, `We sent a message to ${email.value.trim()}. Open it and press the confirmation link. Look in Spam if you do not see it.`),
+      el('p', { className: 'note' }, 'After you press the link, the browser may say that the page cannot be reached. That is all right: your email is still confirmed. Come back here and sign in.'),
+      button('Go to sign in', () => login())));
+  }); } },
+    el('h1', {}, 'Create your office login'), field('Email', email), field('New password', pw, 'At least 12 characters. Do not reuse your email password.'),
+    field('Same password again', again), go, el('div', {}, button('Back to sign in', () => login(), 'link'))));
 }
 
 async function load() { state = await auth.rpc('admin_load'); }
 
 async function start() {
   if (!auth.session) return login();
-  try { await load(); } catch (e) { auth.logout(); return login(e.message); }
+  try { await load(); } catch (e) { auth.logout(); return login(e.status === 403 ? 'Your login works, but it has not been given office access yet.' : e.message); }
   nav.replaceChildren(button('Families', leave(list), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
     button('Sign out', leave(() => { auth.logout(); location.reload(); }), 'link'));
   list();

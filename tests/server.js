@@ -38,6 +38,8 @@ export async function serve(port = 0) {
     const { pathname: p } = new URL(q.url, 'http://x');
     const json = (code, v) => { s.writeHead(code, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(v ?? null)); };
     let body = ''; for await (const c of q) body += c;
+    if (p === '/auth/v1/signup') return json(200, { id: OUTSIDER });
+    if (p.startsWith('/auth/') && JSON.parse(body).password === 'no-access-yet') return json(200, { access_token: OUTSIDER, refresh_token: 'x' });
     if (p.startsWith('/auth/')) return JSON.parse(body).password === 'demo' ? json(200, { access_token: ADMIN, refresh_token: 'x' }) : json(400, { msg: 'Invalid login credentials' });
     if (p.startsWith('/rest/')) {
       try { return json(200, await db.call(q.headers.authorization?.slice(7), p.split('/').pop(), JSON.parse(body))); }

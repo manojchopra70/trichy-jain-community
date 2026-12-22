@@ -36,6 +36,7 @@ export const auth = {
   get session() { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); },
   save(s) { sessionStorage.setItem(KEY, JSON.stringify({ access: s.access_token, refresh: s.refresh_token })); },
   async login(email, password) { this.save(await post('/auth/v1/token?grant_type=password', { email, password })); },
+  signup: (email, password) => post('/auth/v1/signup', { email, password }),
   logout() { sessionStorage.removeItem(KEY); },
   async rpc(name, args) {
     try { return await rpc(name, args, this.session?.access); } catch (e) {

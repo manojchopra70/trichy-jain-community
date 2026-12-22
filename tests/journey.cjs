@@ -13,7 +13,11 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   const watch = p => { p.on('console', m => m.type() === 'error' && problems.push(m.text())); p.on('pageerror', e => problems.push(e.message)); };
   const ctx = await b.newContext({ viewport: { width: 1200, height: 850 }, deviceScaleFactor: 2 }); ctx.setDefaultTimeout(8000); const a = await ctx.newPage(); watch(a);
   await a.goto(url + '/admin.html');
-  await a.fill('#email', 'office@example.com'); await a.fill('#pw', 'demo'); await a.click('text=Sign in >> nth=-1');
+  await a.click('text=First time?'); await a.fill('#email', 'office@example.com'); await a.fill('#pw', 'no-access-yet'); await a.fill('#again', 'different-one'); await a.click('.primary');
+  await a.waitForSelector('text=not the same'); await a.screenshot({ path: out + '/signup.png' }); await a.fill('#again', 'no-access-yet'); await a.click('.primary');
+  await a.waitForSelector('text=Check your email'); await a.click('text=Go to sign in');
+  await a.fill('#email', 'office@example.com'); await a.fill('#pw', 'no-access-yet'); await a.click('.primary'); await a.waitForSelector('text=has not been given office access');
+  await a.fill('#email', 'office@example.com'); await a.fill('#pw', 'demo'); await a.click('.primary');
   await a.click('nav >> text=Excel'); await a.setInputFiles('#file', xlsx);
   await a.click('text=things need checking'); await a.screenshot({ path: out + '/import.png' });
   await a.click('button:has-text("Import 2 families")'); await a.waitForSelector('text=TJ-0002');
