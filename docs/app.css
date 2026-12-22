@@ -57,3 +57,6 @@ td .muted { font-size: .85rem; } .name { min-height: 0; } .ref, .num { font-vari
   table:not(.diff) td:nth-child(1) { order: 2; } table:not(.diff) td:nth-child(2) { order: 1; } table:not(.diff) td:nth-child(3) { order: 3; } table:not(.diff) td:nth-child(4) { order: 4; } table:not(.diff) td:nth-child(5) { order: 5; grid-column: 1 / -1; margin-top: 4px; } td .wa, td .small { width: 100%; }
 }
 .person > summary::-webkit-details-marker { display: none; }
+dialog { width: min(560px, calc(100vw - 24px)); max-height: 90vh; overflow-y: auto; border: 0; border-radius: 12px; padding: 22px; color: inherit; } dialog::backdrop { background: rgb(20 24 45 / .55); }
+.contacts { list-style: none; margin: 16px 0; padding: 0; border-top: 1px solid var(--line); } .contacts li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+dialog > button { margin-top: 14px; }

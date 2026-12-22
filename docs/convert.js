@@ -56,13 +56,18 @@ export function whatsappNumber(v) {
   return /^\s*\+/.test(String(v ?? '')) && d.length >= 9 && d.length <= 15 ? d : '';
 }
 
-export function contactOf(data) {
-  for (const m of data?.members ?? []) {
-    const number = whatsappNumber(m.whatsapp) || whatsappNumber(m.mobile);
-    if (number) return { number, name: m.name };
+// Every different number in the family, main contact first. A number shared by several people is listed once.
+export function contactsOf(data) {
+  const all = new Map();
+  for (const m of data?.members ?? []) for (const v of [m.whatsapp, m.mobile]) {
+    const number = whatsappNumber(v);
+    if (!number) continue;
+    if (!all.has(number)) all.set(number, { number, name: m.name, people: new Set() });
+    all.get(number).people.add(m);
   }
-  return null;
+  return [...all.values()].map(c => ({ ...c, people: [...c.people] }));
 }
+export const contactOf = data => contactsOf(data)[0] ?? null;
 
 export function validDate(y, m, d) {
   const t = new Date(Date.UTC(y, m - 1, d));

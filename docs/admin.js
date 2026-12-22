@@ -1,6 +1,6 @@
 import { $, el, auth, linkFor, refText, copy } from './common.js';
 import { familyForm } from './form.js';
-import { contactOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
+import { contactOf, contactsOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
 
 const app = $('#app'), nav = $('#nav');
 const STATUS = { new: 'Not sent', sent: 'Waiting for reply', submitted: 'To review', verified: 'Verified' };
@@ -60,22 +60,47 @@ async function start() {
   list();
 }
 
-function waButton(h) {
-  const c = contactOf(best(h));
-  if (!c) return el('span', { className: 'muted' }, 'No mobile number');
+const showNumber = n => n.replace(/^91(\d{5})(\d{5})$/, '$1 $2');
+
+async function markSent(h) {
+  try {
+    await auth.rpc('admin_mark_sent', { p_id: h.id });
+    h.sent_at = new Date().toISOString();
+    if (h.status !== 'new') return;
+    h.status = 'sent';
+    document.querySelectorAll(`[data-status="${h.id}"]`).forEach(n => { n.textContent = STATUS.sent; n.className = 'status sent'; });
+    counts();
+  } catch (x) { alert(`WhatsApp opened, but the status could not be saved: ${x.message}`); }
+}
+
+function waLink(h, c, label, after) {
   const text = state.settings.message.replaceAll('{name}', `${c.name} ji`).replaceAll('{community}', state.settings.community)
     .replaceAll('{ref}', refText(h.ref_no)).replaceAll('{link}', linkFor(h.token));
   return el('a', { className: 'wa', target: '_blank', rel: 'noopener', href: `https://wa.me/${c.number}?text=${encodeURIComponent(text)}`,
-    onclick: async e => {
-      if (h.status !== 'new') { h.sent_at = new Date().toISOString(); auth.rpc('admin_mark_sent', { p_id: h.id }).catch(x => alert(x.message)); return; }
-      const cell = e.currentTarget.closest('tr')?.querySelector('.status');
-      try {
-        await auth.rpc('admin_mark_sent', { p_id: h.id });
-        h.status = 'sent'; h.sent_at = new Date().toISOString();
-        if (cell) { cell.textContent = STATUS.sent; cell.className = 'status sent'; }
-        counts();
-      } catch (x) { alert(`WhatsApp opened, but the status could not be saved: ${x.message}`); }
-    } }, h.status === 'new' ? 'Send on WhatsApp' : h.status === 'sent' ? 'Send reminder' : 'WhatsApp');
+    onclick: () => { markSent(h); after?.(); } }, label);
+}
+
+// One number: opens WhatsApp at once. Several: asks whom to send it to.
+function waButton(h) {
+  const all = contactsOf(best(h));
+  if (!all.length) return el('span', { className: 'muted' }, 'No mobile number');
+  const label = h.status === 'new' ? 'Send on WhatsApp' : h.status === 'sent' ? 'Send reminder' : 'WhatsApp';
+  return all.length === 1 ? waLink(h, all[0], label) : el('button', { type: 'button', className: 'wa', onclick: () => chooseContact(h, all) }, `${label} (${all.length})`);
+}
+
+function chooseContact(h, all) {
+  const close = button('Close', () => box.close());
+  const box = el('dialog', { 'aria-label': 'Send on WhatsApp', onclose: () => box.remove() },
+    el('h2', {}, `Send to whom? ${refText(h.ref_no)}`),
+    el('p', { className: 'hint' }, 'Everyone gets the same family link, so one person can fill it in for all. You can send it to more than one.'),
+    el('ul', { className: 'contacts' }, all.map(c => {
+      const done = el('span', { className: 'muted', role: 'status' });
+      return el('li', {}, el('div', {}, el('strong', {}, c.people.map(fullName).join(', ')), el('div', { className: 'muted' }, showNumber(c.number), ' ', done)),
+        waLink(h, c, 'Send', () => { done.textContent = 'WhatsApp opened'; }));
+    })),
+    el('p', { className: 'hint' }, 'Number changed? Close this, open the family, correct the number under the person\'s name and press Save.'), close);
+  document.body.append(box);
+  box.showModal();
 }
 
 const tabs = el('div', { className: 'tabs', role: 'group', 'aria-label': 'Show' });
@@ -95,8 +120,8 @@ function rows() {
     return el('tr', {},
       el('td', { className: 'ref' }, refText(h.ref_no)),
       el('td', {}, button(fullName(d.members[0]), () => detail(h), 'link name'), el('div', { className: 'muted' }, `${d.members.length} ${d.members.length === 1 ? 'person' : 'people'}${d.family.native_place ? `, ${d.family.native_place}` : ''}`)),
-      el('td', { className: 'num' }, c ? c.number.replace(/^91(\d{5})(\d{5})$/, '$1 $2') : ''),
-      el('td', {}, el('span', { className: `status ${h.status}` }, STATUS[h.status]), el('div', { className: 'muted' }, h.status === 'submitted' ? when(h.submitted_at) : h.status === 'sent' ? when(h.sent_at) : '')),
+      el('td', { className: 'num' }, c ? showNumber(c.number) : ''),
+      el('td', {}, el('span', { className: `status ${h.status}`, 'data-status': h.id }, STATUS[h.status]), el('div', { className: 'muted' }, h.status === 'submitted' ? when(h.submitted_at) : h.status === 'sent' ? when(h.sent_at) : '')),
       el('td', {}, h.status === 'submitted' ? button('Review', () => detail(h), 'secondary small') : waButton(h)));
   }));
   empty.hidden = hits.length > 0;
@@ -170,7 +195,7 @@ function detail(h, message) {
   if (h) {
     const link = linkFor(h.token);
     const cp = button('Copy link', () => copy(link, cp));
-    parts.push(el('div', { className: 'actions' }, el('span', { className: `status ${h.status}` }, STATUS[h.status]), waButton(h), cp));
+    parts.push(el('div', { className: 'actions' }, el('span', { className: `status ${h.status}`, 'data-status': h.id }, STATUS[h.status]), waButton(h), cp));
   }
   if (h?.pending) {
     const dup = duplicates(h);

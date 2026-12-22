@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([
     [null, 'Name', 'Surname', 'S/o.F/o.W/o.', 'Sampradhay', 'Native', 'Address 1', 'Address 2', 'Address 3', 'Pin code', 'DOB', 'Anniversary', 'Bld Grp', 'Cell no.', 'Whatsapp ', 'M. Status', 'Gender', 'email id'],
     [1, 'Sample. A.', 'Exampla', null, null, null, null, null, null, null, '66Years', null, 'B', 9000000001, null, 'Yes', 'M'],
-    [2, 'Demo Wife. T.', null, null, null, null, null, null, null, null, '01.02.1980', null, 'O +ve', null, null, 'Married ', 'F '],
+    [2, 'Demo Wife. T.', null, null, null, null, null, null, null, null, '01.02.1980', null, 'O +ve', 9000000003, null, 'Married ', 'F '],
     [2, 'Tester. K.', 'Demowala', 'Old Tester,', 'Sthanakwasi', 'Phalodhi', 'No:1,', 'Test Street,', 'Test Area,', '620 001.', '03.04.1975', null, 'A1+ve', 9000000002, null, 'yes', 'Male '],
   ]), 'Fair Copy'); X.writeFile(wb, xlsx);
   const { serve } = await import('./server.js'); const { url, server } = await serve();
@@ -23,9 +23,13 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await a.click('button:has-text("Import 2 families")'); await a.waitForSelector('text=TJ-0002');
   await ctx.route('https://wa.me/**', r => r.fulfill({ body: 'wa' }));
   const row = a.locator('tr', { hasText: 'TJ-0002' });
-  const href = await row.locator('.wa').getAttribute('href'); const msg = decodeURIComponent(href.split('text=')[1]);
+  await row.locator('.wa').click(); const box = a.locator('dialog'); assert.equal(await box.locator('li').count(), 2);
+  assert.match(decodeURIComponent(await box.locator('li', { hasText: 'Demo Wife T' }).locator('.wa').getAttribute('href')), /919000000003.*Jinendra Demo Wife T ji/s);
+  await a.screenshot({ path: out + '/choose.png' });
+  const send = box.locator('li', { hasText: 'Tester K' }).locator('.wa'); const href = await send.getAttribute('href'); const msg = decodeURIComponent(href.split('text=')[1]);
   console.log(href.slice(0, 26), '\n' + msg.replace(/[0-9a-f]{32}/, '<token>'));
-  await row.locator('.wa').click(); await row.locator('.status.sent').waitFor();
+  await send.click(); await box.locator('text=WhatsApp opened').waitFor(); await row.locator('.status.sent').waitFor(); await box.getByRole('button', { name: 'Close' }).click(); await box.waitFor({ state: 'detached' });
+  assert.equal(await a.locator('tr', { hasText: 'TJ-0001' }).locator('a.wa').count(), 1);
   const link = msg.match(/http\S+/)[0];
   const phone = await b.newContext({ ...devices['Pixel 7'] });  phone.setDefaultTimeout(8000); const p = await phone.newPage(); watch(p);
   await p.goto(link); await p.fill('#surname', 'Surana'); await p.fill('#last4', '0000'); await p.click('text=Open my family details');
