@@ -70,3 +70,9 @@ test('a separated family gets its own link, and neither side can open the other'
   assert.equal((await db.call(null, 'family_open', who(old, 'Bafna', '0022'))).state, 'wrong');
   assert.equal((await db.call(null, 'family_open', who(fresh, 'Bafna', '0022'))).state, 'ok');
 });
+test('a Golecha family can also type Gulecha', async () => {
+  const id = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: fam('G', 'Golecha', '9000000033') });
+  const h = (await load()).find(x => x.id === id);
+  assert.equal((await db.call(null, 'family_open', who(h, 'Gulecha', '0033'))).state, 'ok');
+  assert.equal((await db.call(null, 'family_open', who(h, 'Gandhi', '0033'))).state, 'wrong');
+});

@@ -95,7 +95,7 @@ begin
 end $$;
 
 create function _norm(t text) returns text language sql immutable set search_path = public as $$
-  select left(regexp_replace(lower(coalesce(t, '')), '[^[:alpha:]]', '', 'g'), 3)
+  select regexp_replace(left(regexp_replace(lower(coalesce(t, '')), '[^[:alpha:]]', '', 'g'), 3), '^gul$', 'gol') -- Gulecha = Golecha
 $$;
 
 -- Surname is compared on its first 3 letters so Chordia / Choradia both work.
