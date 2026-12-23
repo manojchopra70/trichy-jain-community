@@ -23,12 +23,14 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await a.click('button:has-text("Import 2 families")'); await a.waitForSelector('text=TJ-0002');
   await ctx.route('https://wa.me/**', r => r.fulfill({ body: 'wa' }));
   const row = a.locator('tr', { hasText: 'TJ-0002' });
-  await row.locator('.wa').click(); const box = a.locator('dialog'); assert.equal(await box.locator('li').count(), 2);
-  assert.match(decodeURIComponent(await box.locator('li', { hasText: 'Demo Wife T' }).locator('.wa').getAttribute('href')), /919000000003.*Jinendra Demo Wife T Demowala ji.*Surname: \*Demowala\*/s);
+  assert.equal(await row.getByText('Send video').count(), 0); await row.locator('.wa').click(); const box = a.locator('dialog'); assert.equal(await box.locator('li').count(), 2);
+  assert.match(decodeURIComponent(await box.locator('li', { hasText: 'Demo Wife T' }).locator('.wa').first().getAttribute('href')), /919000000003.*Jinendra Demo Wife T Demowala ji.*Surname: \*Demowala\*/s);
   await a.screenshot({ path: out + '/choose.png' });
-  const send = box.locator('li', { hasText: 'Tester K' }).locator('.wa'); const href = await send.getAttribute('href'); const msg = decodeURIComponent(href.split('text=')[1]);
+  const send = box.locator('li', { hasText: 'Tester K' }).locator('.wa').first(); const href = await send.getAttribute('href'); const msg = decodeURIComponent(href.split('text=')[1]);
   console.log(href.slice(0, 26), '\n' + msg.replace(/[0-9a-f]{32}/, '<token>'));
   await send.click(); await box.locator('text=WhatsApp opened').waitFor(); await row.locator('.status.sent').waitFor(); await box.getByRole('button', { name: 'Close' }).click(); await box.waitFor({ state: 'detached' });
+  await row.getByText('Send video').click(); const v = await box.locator('li', { hasText: 'Demo Wife T' }).getByText('Send video').getAttribute('href'); assert.match(v, /^https:\/\/wa\.me\/919000000003\?/); console.log(decodeURIComponent(v.split('text=')[1])); assert.doesNotMatch(v, /[0-9a-f]{32}/);
+  await a.screenshot({ path: out + '/video.png' }); await box.getByRole('button', { name: 'Close' }).click(); await box.waitFor({ state: 'detached' }); await a.screenshot({ path: out + '/list-video.png' });
   assert.equal(await a.locator('tr', { hasText: 'TJ-0001' }).locator('a.wa').count(), 1);
   const link = msg.match(/http\S+/)[0];
   const phone = await b.newContext({ ...devices['Pixel 7'] });  phone.setDefaultTimeout(8000); const p = await phone.newPage(); watch(p);
@@ -80,8 +82,8 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await a.click('nav >> text=Excel'); const [d] = await Promise.all([a.waitForEvent('download'), a.click('text=Download all')]); await d.saveAs(out + '/export.xlsx');
   { const { readWorkbook } = await import('../docs/convert.js'); const rows = X.utils.sheet_to_json(X.readFile(out + '/export.xlsx').Sheets.Members); assert.ok(rows.some(r => r['Gotra'] === 'Demo Gotra' && r['Emergency Contact Number'] == '9000000088' && r['Willing to Donate Blood'] === 'Yes')); assert.ok(rows.some(r => r['Parental Family (Peehar)'] === 'Surana'));
     const back = readWorkbook(X, X.readFile(out + '/export.xlsx')).families.map(x => x.data); assert.ok(back.some(x => x.family.gotra === 'Demo Gotra' && x.family.emergency_name === 'Uncle' && x.family.emergency_phone === '9000000088')); assert.ok(back.some(x => x.members.some(m => m.parental_family === 'Surana'))); }
-  await a.click('nav >> text=Settings'); const join = (await a.locator('.linkbox').innerText()); 
-  const n = await phone.newPage(); watch(n); await n.goto(url + '/help.html'); assert.equal(await n.locator('video').getAttribute('src'), 'guide.mp4'); await n.goto(join); await n.getByLabel('Name (required)').fill('Test'); await n.getByLabel('Surname', { exact: true }).fill('Nahar'); await n.getByLabel('Mobile', { exact: true }).fill('98765 43210');
+  await a.click('nav >> text=Settings'); const [vd] = await Promise.all([a.waitForEvent('download'), a.click('text=Download video')]); assert.equal(vd.suggestedFilename(), 'Trichy-Jain-form-guide-Hindi.mp4'); assert.equal(require('fs').statSync(await vd.path()).size, require('fs').statSync(__dirname + '/../docs/guide.mp4').size); const join = (await a.locator('.linkbox').innerText()); 
+  const n = await phone.newPage(); watch(n); await n.goto(url + '/help.html'); assert.equal(await n.locator('video').getAttribute('src'), 'guide.mp4'); const [nd] = await Promise.all([n.waitForEvent('download'), n.click('a[download]')]); assert.ok(await nd.path()); await n.screenshot({ path: out + '/help.png' }); await n.goto(join); await n.getByLabel('Name (required)').fill('Test'); await n.getByLabel('Surname', { exact: true }).fill('Nahar'); await n.getByLabel('Mobile', { exact: true }).fill('98765 43210');
   await n.check('#consent'); await n.click('button:has-text("Submit details")'); await n.waitForSelector('text=Keep this private link');
   await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('h1:has-text("Dashboard")'); await a.screenshot({ path: out + '/dash-phone.png', fullPage: true });
   assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'dashboard sideways scroll');

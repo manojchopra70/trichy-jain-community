@@ -78,6 +78,7 @@ async function markSent(h) {
     if (h.status !== 'new') return;
     h.status = 'sent';
     document.querySelectorAll(`[data-status="${h.id}"]`).forEach(n => { n.textContent = STATUS.sent; n.className = 'status sent'; });
+    document.querySelector(`[data-pair="${h.id}"]`)?.append(videoButton(h) ?? '');
     counts();
   } catch (x) { alert(`WhatsApp opened, but the status could not be saved: ${x.message}`); }
 }
@@ -90,6 +91,18 @@ function waLink(h, c, label, after) {
     .replaceAll('{ref}', refText(h.ref_no)).replaceAll('{link}', linkFor(h.token));
   return el('a', { className: 'wa', target: '_blank', rel: 'noopener', href: `https://wa.me/${c.number}?text=${encodeURIComponent(text)}`,
     onclick: () => { markSent(h); after?.(); } }, label);
+}
+
+// WhatsApp cannot be given a video file from a web page, so this sends the page where the video plays. It does not change the status.
+const videoPage = new URL('help.html', location.href.split('#')[0]).href;
+function videoLink(c, label = 'Send video') {
+  const text = `Jai Jinendra ${fullName(c.people[0])} ji\n\nThis short Hindi video shows how to fill in your family's details:\n${videoPage}\n\nPlease watch it, and then open the private link that we sent to you.`;
+  return el('a', { className: 'wa plain', target: '_blank', rel: 'noopener', href: `https://wa.me/${c.number}?text=${encodeURIComponent(text)}` }, label);
+}
+function videoButton(h) {
+  const all = contactsOf(best(h));
+  if (!all.length) return null;
+  return all.length === 1 ? videoLink(all[0]) : el('button', { type: 'button', className: 'wa plain', onclick: () => chooseContact(h, all) }, `Send video (${all.length})`);
 }
 
 // One number: opens WhatsApp at once. Several: asks whom to send it to.
@@ -108,7 +121,7 @@ function chooseContact(h, all) {
     el('ul', { className: 'contacts' }, all.map(c => {
       const done = el('span', { className: 'muted', role: 'status' });
       return el('li', {}, el('div', {}, el('strong', {}, c.people.map(fullName).join(', ')), el('div', { className: 'muted' }, showNumber(c.number), ' ', done)),
-        waLink(h, c, 'Send', () => { done.textContent = 'WhatsApp opened'; }));
+        el('div', { className: 'pair' }, waLink(h, c, 'Send link', () => { done.textContent = 'WhatsApp opened'; }), videoLink(c)));
     })),
     el('p', { className: 'hint' }, 'Number changed? Close this, open the family, correct the number under the person\'s name and press Save.'), close);
   document.body.append(box);
@@ -134,7 +147,7 @@ function rows() {
       el('td', {}, button(fullName(d.members[0]), () => detail(h), 'link name'), el('div', { className: 'muted' }, `${d.members.length} ${d.members.length === 1 ? 'person' : 'people'}${d.family.native_place ? `, ${d.family.native_place}` : ''}`)),
       el('td', { className: 'num' }, c ? showNumber(c.number) : ''),
       el('td', {}, el('span', { className: `status ${h.status}`, 'data-status': h.id }, STATUS[h.status]), el('div', { className: 'muted' }, h.status === 'submitted' ? when(h.submitted_at) : h.status === 'sent' ? when(h.sent_at) : '')),
-      el('td', {}, h.status === 'submitted' ? button('Review', () => detail(h), 'secondary small') : waButton(h)));
+      el('td', {}, h.status === 'submitted' ? button('Review', () => detail(h), 'secondary small') : el('div', { className: 'pair', 'data-pair': h.id }, waButton(h), h.status === 'sent' && videoButton(h))));
   }));
   empty.hidden = hits.length > 0;
   empty.textContent = state.households.length ? 'No family matches.' : 'No families yet. Open Excel above to bring in your old sheet, or add a family.';
@@ -214,7 +227,7 @@ function detail(h, message) {
   if (h) {
     const link = linkFor(h.token);
     const cp = button('Copy link', () => copy(link, cp));
-    parts.push(el('div', { className: 'actions' }, el('span', { className: `status ${h.status}`, 'data-status': h.id }, STATUS[h.status]), waButton(h), cp));
+    parts.push(el('div', { className: 'actions' }, el('span', { className: `status ${h.status}`, 'data-status': h.id }, STATUS[h.status]), waButton(h), videoButton(h), cp));
   }
   if (h?.pending) {
     const dup = duplicates(h);
@@ -298,6 +311,8 @@ function settings() {
     el('section', {}, el('h2', {}, 'WhatsApp message'),
       el('div', { className: 'field' }, el('label', { htmlFor: 'cname' }, 'Community name'), name),
       el('div', { className: 'field' }, el('label', { htmlFor: 'msg' }, 'Message'), msg, el('p', { className: 'hint' }, '{name}, {surname}, {community}, {ref} and {link} are filled in for each family. Do not add the 4 digits: they keep the details private if a message is forwarded.')), el('div', {}, save)),
+    el('section', {}, el('h2', {}, 'Demo video in Hindi'), el('p', {}, 'Shows families how to fill in the form. To send the video itself, download it and attach it in WhatsApp. "Send video" beside a person sends the link where it plays.'),
+      el('div', { className: 'actions' }, el('a', { className: 'wa plain', href: 'guide.mp4', download: 'Trichy-Jain-form-guide-Hindi.mp4' }, 'Download video'), el('a', { href: 'help.html', target: '_blank', rel: 'noopener' }, 'Watch it'))),
     el('section', {}, el('h2', {}, 'Families not in the list'), el('p', {}, 'Send this link to families who are new or missing. They fill in an empty form and you approve it. It shows nobody\'s details.'),
       el('p', { className: 'linkbox' }, link), el('div', { className: 'actions' }, cp, el('div', {}, reset))));
 }
