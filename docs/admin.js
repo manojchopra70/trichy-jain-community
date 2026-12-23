@@ -341,6 +341,8 @@ function settings() {
       el('div', { className: 'field' }, el('label', { htmlFor: 'msg' }, 'Message'), msg, el('p', { className: 'hint' }, '{name}, {surname}, {community}, {ref} and {link} are filled in for each family. Do not add the 4 digits: they keep the details private if a message is forwarded.')), el('div', {}, save)),
     el('section', {}, el('h2', {}, 'Demo video in Hindi'), el('p', {}, 'Shows families how to fill in the form. To send the video itself, download it and attach it in WhatsApp. "Send video" beside a person sends the link where it plays.'),
       el('div', { className: 'actions' }, el('a', { className: 'wa plain', href: 'guide.mp4', download: 'Trichy-Jain-form-guide-Hindi.mp4' }, 'Download video'), el('a', { href: 'help.html', target: '_blank', rel: 'noopener' }, 'Watch it'))),
+    el('section', {}, el('h2', {}, 'Guide for the office team, in English'), el('p', {}, 'Shows your staff how to send links, approve replies, find people, remove a person and take a backup. The families in it are made up.'),
+      el('div', { className: 'actions' }, el('a', { className: 'wa plain', href: 'office.mp4', download: 'Trichy-Jain-office-guide-English.mp4' }, 'Download office guide'), el('a', { href: 'office.mp4', target: '_blank', rel: 'noopener' }, 'Watch the office guide'))),
     el('section', {}, el('h2', {}, 'Families not in the list'), el('p', {}, 'Send this link to families who are new or missing. They fill in an empty form and you approve it. It shows nobody\'s details.'),
       el('p', { className: 'linkbox' }, link), el('div', { className: 'actions' }, cp, el('div', {}, reset))));
 }
