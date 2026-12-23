@@ -2,6 +2,7 @@ import { $, el, rpc, linkFor, refText, copy } from './common.js';
 import { familyForm } from './form.js';
 import { contactOf } from './convert.js';
 import { preview } from './preview.js';
+import { startLanguage } from './lang.js';
 
 const app = $('#app');
 const show = (...n) => { app.replaceChildren(...n.filter(Boolean)); scrollTo(0, 0); };
@@ -106,6 +107,7 @@ function thanks(x) {
 }
 
 addEventListener('hashchange', () => location.reload());
+startLanguage();
 if (joinCode) edit(null, null);
 else if (/^[0-9a-f]{32}$/.test(hash)) askWho();
 else plain('Trichy Jain Community', 'Please open the private link that the community office sent to you on WhatsApp.');

@@ -62,3 +62,12 @@ test('the preview points out what is empty and what may be a slip', async () => 
   const m = { name: 'A', surname: 'B', relation: 'Son of', gender: 'Female' };
   assert.equal(doubts(m, [m]).length, 1); assert.equal(doubts({ ...m, gender: 'Male' }, [m]).length, 1); assert.equal(doubts({ ...m, name: 'C', gender: '' }, [m]).length, 0);
 });
+test('Hindi: every word of the form is translated, and names typed in Hindi become English letters', async () => {
+  const { hindi, englishLetters: e } = await import('../docs/lang.js'), C = await import('../docs/convert.js'), { REASONS, describe } = await import('../docs/past.js');
+  const words = [...Object.values(C.OPTIONS).flat().filter(x => !C.OPTIONS.blood_group.includes(x)), ...[...C.FAMILY_FIELDS, ...C.MEMBER_FIELDS].map(k => C.LABELS[k]), ...Object.keys(REASONS), ...Object.values(REASONS).flatMap(r => Object.values(r))];
+  for (const w of words) assert.doesNotMatch(hindi(w), /[A-Za-z]/, w);
+  assert.equal(hindi('Head of family, Son of Sohan, 46 years'), 'परिवार के मुखिया, Sohan के पुत्र, 46 साल'); assert.equal(hindi('12, Demo Street'), '12, Demo Street');
+  assert.doesNotMatch(hindi(describe({ left_reason: 'Married and settled elsewhere', left_date: '2024' })), /[A-Za-z]/);
+  const names = { 'सुरेश पारख': 'Suresh Parakh', 'धर्मचंद': 'Dharmchand', 'हेमलता': 'Hemlata', 'मदनलाल': 'Madanlal', 'नवरतन': 'Navratan', 'विमल': 'Vimal', 'कमला बाई': 'Kamla Bai', 'राजेन्द्र': 'Rajendra', 'ज्ञानचंद': 'Gyanchand', 'सुराणा': 'Surana', 'चोपड़ा': 'Chopra', 'संघवी': 'Sanghvi', 'कोठारी': 'Kothari', 'वैद': 'Vaid', 'जैन': 'Jain', 'भंसाली': 'Bhansali', 'बाफना': 'Bafna', 'बागरेचा': 'Bagrecha', 'गोठी': 'Gothi', 'मेहता': 'Mehta', 'शाह': 'Shah', 'पटवारी': 'Patwari', 'झाबक': 'Jhabak', 'मूथा': 'Mutha', 'छाजेड़': 'Chajjed', 'श्री श्रीमाल': 'Srisrimal', '१२, गाँधी मार्केट': '12, Gandhi Market', 'A. B. Jain': 'A. B. Jain' };
+  for (const [k, v] of Object.entries(names)) assert.equal(e(k), v);
+});
