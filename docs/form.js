@@ -66,6 +66,7 @@ export function familyForm(data, { onchange } = {}) {
   const text = (n, v, a, o) => field(n, textInput(id(n), v ?? '', a), o);
   const fam = {
     sampradaya: field('sampradaya', choice(id('s'), f.sampradaya ?? '', OPTIONS.sampradaya, { other: true })),
+    gotra: text('gotra', f.gotra, {}, { hint: 'Optional' }),
     native_place: text('native_place', f.native_place, {}, { hint: 'Your village or town' }),
     native_state: field('native_state', choice(id('n'), f.native_state ?? '', OPTIONS.native_state, { other: true })),
     address1: text('address1', f.address1, { autocomplete: 'address-line1' }, { wide: true }),
@@ -74,6 +75,8 @@ export function familyForm(data, { onchange } = {}) {
     city: text('city', f.city),
     pincode: text('pincode', f.pincode, { inputMode: 'numeric', autocomplete: 'postal-code' }),
     landline: text('landline', f.landline, { type: 'tel' }),
+    emergency_name: text('emergency_name', f.emergency_name, {}, { hint: 'Optional. A relative or friend to call if needed.' }),
+    emergency_phone: text('emergency_phone', f.emergency_phone, { type: 'tel', inputMode: 'tel' }, { hint: 'Optional' }),
   };
   const people = [];
   const brief = p => ({ p, gender: p.fields.gender.get(), dob: p.fields.dob.get() });
@@ -88,6 +91,8 @@ export function familyForm(data, { onchange } = {}) {
       title.textContent = [v('name'), v('surname')].filter(Boolean).join(' ') || 'New family member';
       sub.textContent = [people[0] === p && 'Head of family', v('gender'), v('marital_status')].filter(Boolean).join(', ');
       p.fields.anniversary.wrap.hidden = v('marital_status') === 'Unmarried' || v('marital_status') === '';
+      const wife = v('gender') === 'Female' && !['', 'Unmarried'].includes(v('marital_status'));
+      p.fields.parental_family.wrap.hidden = p.fields.parental_town.wrap.hidden = !wife;
       for (const n of EXTRA.slice(3)) p.fields[n].wrap.hidden = NO_BUSINESS.includes(v('occupation'));
       p.makeHead.hidden = people[0] === p || !v('name') || headFirst([p, ...people.filter(x => x !== p)].map(brief))[0].p !== p;
     };
@@ -103,6 +108,9 @@ export function familyForm(data, { onchange } = {}) {
     F.dob = field('dob', dateInput(id('d'), m.dob));
     F.anniversary = field('anniversary', dateInput(id('a'), m.anniversary));
     F.blood_group = field('blood_group', choice(id('b'), m.blood_group ?? '', OPTIONS.blood_group));
+    F.blood_donor = field('blood_donor', choice(id('bd'), m.blood_donor ?? '', OPTIONS.blood_donor ?? []), { hint: 'Optional' });
+    F.parental_family = text('parental_family', m.parental_family, {}, { hint: 'Optional' });
+    F.parental_town = text('parental_town', m.parental_town, {}, { hint: 'Optional' });
     F.mobile = text('mobile', m.mobile, { type: 'tel', inputMode: 'tel' });
     F.whatsapp = text('whatsapp', m.whatsapp, { type: 'tel', inputMode: 'tel' });
     F.email = text('email', m.email, { type: 'email' });
@@ -156,6 +164,8 @@ export function familyForm(data, { onchange } = {}) {
     const test = (fl, problem, p) => { fl.fail(problem || ''); if (problem && !firstBad) { if (p) p.node.open = true; firstBad = fl; } else if (problem && p) p.node.open = true; };
     const pin = fam.pincode.get().replace(/\s/g, '');
     test(fam.pincode, pin && !/^[1-9]\d{5}$/.test(pin) && 'A pin code has 6 digits.');
+    const sos = fam.emergency_phone.get();
+    test(fam.emergency_phone, sos && sos.replace(/\D/g, '').length < 6 && 'Please check this number.');
     for (const p of people) {
       const F = p.fields, phone = v => v && !whatsappNumber(v) && 'Enter 10 digits. For a number outside India start with + and the country code.';
       test(F.name, !F.name.get() && 'Please enter the name.', p);

@@ -95,7 +95,7 @@ begin
   end if;
   for m in select value from jsonb_array_elements(d -> 'members') loop
     m := _pick(m, array['name','surname','relation','relative_name','gender','marital_status',
-                        'dob','anniversary','blood_group','mobile','whatsapp','email','education','education_detail',
+                        'dob','anniversary','parental_family','parental_town','blood_group','blood_donor','mobile','whatsapp','email','education','education_detail',
                         'occupation','business_name','business_type','business_address','business_phone']);
     if m ->> 'name' = '' then raise exception 'Every family member needs a name'; end if;
     foreach f in array array['dob','anniversary'] loop
@@ -108,8 +108,8 @@ begin
     ms := ms || jsonb_build_array(m);
   end loop;
   return jsonb_build_object(
-    'family', _pick(coalesce(d -> 'family', '{}'), array['sampradaya','native_place','native_state',
-        'address1','address2','address3','city','pincode','landline']),
+    'family', _pick(coalesce(d -> 'family', '{}'), array['sampradaya','gotra','native_place','native_state',
+        'address1','address2','address3','city','pincode','landline','emergency_name','emergency_phone']),
     'members', ms);
 end $$;
 
@@ -363,7 +363,7 @@ begin
     into go, stay from jsonb_array_elements(h.data -> 'members') with ordinality x(m, i);
   if go is null or stay is null then raise exception 'Choose at least one person to move and leave at least one.'; end if;
   insert into households (id, data) values (r, _keep(r, jsonb_build_object('members', go, 'family',
-    jsonb_build_object('sampradaya', h.data #> '{family,sampradaya}', 'native_place', h.data #> '{family,native_place}',
+    jsonb_build_object('sampradaya', h.data #> '{family,sampradaya}', 'gotra', h.data #> '{family,gotra}', 'native_place', h.data #> '{family,native_place}',
       'native_state', h.data #> '{family,native_state}')), true));
   update households set data = jsonb_set(data, '{members}', stay) where id = p_id;
   insert into revisions (household_id, by_admin, data) select id, auth.uid(), data from households where id in (p_id, r);

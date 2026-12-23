@@ -107,8 +107,13 @@ test('a surname with initials opens when typed exactly as shown', async () => {
   for (const s of ['A. B. Jain', 'Jain']) assert.equal((await db.call(null, 'family_open', who(h, s, '0066'))).state, 'ok');
 });
 test('education and business details are kept', async () => {
-  const extra = { education: 'Graduate', education_detail: 'B.Com', occupation: 'Business', business_name: 'Demo Textiles', business_type: 'Textiles', business_address: '1 Test St', business_phone: '0431 2000000' };
+  const extra = { education: 'Graduate', education_detail: 'B.Com', occupation: 'Business', business_name: 'Demo Textiles', business_type: 'Textiles', business_address: '1 Test St', business_phone: '0431 2000000', blood_donor: 'Yes', parental_family: 'Surana', parental_town: 'Chennai' };
   const id = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: fam('E', 'Edu', '9000000077', extra) });
   const m = (await load()).find(x => x.id === id).data.members[0];
   for (const k in extra) assert.equal(m[k], extra[k]);
+  const fine = { gotra: 'Demo Gotra', emergency_name: 'Uncle', emergency_phone: '9000000088' };
+  const two = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: { family: fine, members: [{ name: 'P', surname: 'Q' }, { name: 'R', surname: 'Q' }] } });
+  const h = (await load()).find(x => x.id === two); for (const k in fine) assert.equal(h.data.family[k], fine[k]);
+  const apart = await db.call(ADMIN, 'admin_split', { p_id: two, p_before: h.data, p_moving: [1] });
+  const f = (await load()).find(x => x.id === apart).data.family; assert.equal(f.gotra, 'Demo Gotra'); assert.equal(f.emergency_name, '');
 });

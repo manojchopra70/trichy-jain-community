@@ -45,8 +45,8 @@ export const SPECIAL = {
 
 export const UNKNOWN = '?'; // the filter value for "not filled in"
 export const FILTERS = [ // field, label
-  ['surname_group', 'Surname'], ['blood_group', 'Blood group'], ['age_group', 'Age'], ['gender', 'Gender'], ['marital_status', 'Marital status'],
-  ['sampradaya', 'Sampradaya'], ['area', 'Area'], ['native_place', 'Native place'], ['native_state', 'Native state'],
+  ['surname_group', 'Surname'], ['blood_group', 'Blood group'], ['blood_donor', 'Willing to donate blood'], ['age_group', 'Age'], ['gender', 'Gender'], ['marital_status', 'Marital status'],
+  ['sampradaya', 'Sampradaya'], ['gotra', 'Gotra'], ['area', 'Area'], ['native_place', 'Native place'], ['native_state', 'Native state'],
   ['occupation', 'Occupation'], ['education', 'Education'],
 ];
 
@@ -56,8 +56,8 @@ export function peopleOf(households, today = new Date()) {
     return members.map(m => {
       const age = ageOf(m.dob, today);
       return { ...m, h, member: m, age, age_group: ageGroup(age), area: areaOf(family), surname_group: surnameGroup(m.surname), phone: m.whatsapp || m.mobile,
-        sampradaya: family.sampradaya, native_place: family.native_place, native_state: family.native_state,
-        text: [m.name, m.surname, m.relative_name, m.mobile, mobileOf(m.whatsapp), m.email, m.education_detail, m.business_name, m.business_type, m.business_address, m.business_phone, family.address1, family.address2, family.address3, family.pincode].join(' ').toLowerCase() };
+        sampradaya: family.sampradaya, gotra: family.gotra, native_place: family.native_place, native_state: family.native_state,
+        text: [m.name, m.surname, m.relative_name, m.mobile, mobileOf(m.whatsapp), m.email, m.parental_family, m.parental_town, m.education_detail, m.business_name, m.business_type, m.business_address, m.business_phone, family.address1, family.address2, family.address3, family.pincode].join(' ').toLowerCase() };
     });
   });
 }

@@ -38,3 +38,10 @@ test('the senior-most man is the head of the family', () => {
   assert.equal(order('a:f:1980-01-01 b:m:2015-01-01'), 'ab', 'a child is not made head');
   assert.equal(order('a:f b:f:1950-01-01'), 'ab'); assert.equal(order('a:'), 'a');
 });
+test('every field survives going to Excel and back', async () => {
+  const XLSX = (await import('xlsx')).default, C = await import('../docs/convert.js');
+  const special = { gender: 'Male', marital_status: 'Married', dob: '1970-01-02', anniversary: '1995-02-03', blood_group: 'O+', blood_donor: 'Yes', mobile: '9000000001', whatsapp: '9000000002', email: 'a@example.com', relation: 'Son of', pincode: '620001' };
+  const make = l => Object.fromEntries(l.map(k => [k, special[k] ?? `Test ${k.replaceAll('_', ' ')}`.replace(/\b[a-z]/g, c => c.toUpperCase())]));
+  const data = { family: make(C.FAMILY_FIELDS), members: [make(C.MEMBER_FIELDS)] };
+  assert.deepEqual(C.readWorkbook(XLSX, C.toWorkbook(XLSX, [{ no: 1, data }])).families[0].data, data);
+});

@@ -7,6 +7,7 @@ export const OPTIONS = {
   gender: ['Male', 'Female'],
   marital_status: ['Married', 'Unmarried', 'Widowed', 'Divorced'],
   blood_group: ['A+', 'A-', 'A1+', 'A1-', 'B+', 'B-', 'AB+', 'AB-', 'A1B+', 'A1B-', 'O+', 'O-'],
+  blood_donor: ['Yes', 'No'],
   education: ['Up to 10th', '12th', 'Diploma', 'Graduate', 'Post-graduate', 'Professional (CA, Doctor, Engineer, Lawyer)', 'Doctorate (PhD)', 'Studying in school', 'Studying in college'],
   occupation: ['Business', 'Job', 'Professional practice', 'Student', 'Homemaker', 'Retired', 'Not working'],
 };
@@ -22,6 +23,9 @@ const COLUMNS = [ // field, heading in our exports, other headings understood (l
   ['dob', 'Date of Birth', ['dob', 'dateofbirth']],
   ['anniversary', 'Anniversary', ['anniversary']],
   ['blood_group', 'Blood Group', ['bloodgroup', 'bldgrp']],
+  ['blood_donor', 'Willing to Donate Blood', ['blooddonor']],
+  ['parental_family', 'Parental Family (Peehar)', ['peehar', 'parentalfamily']],
+  ['parental_town', 'Parental Town', ['peehartown']],
   ['mobile', 'Mobile', ['mobile', 'cellno', 'phonenumber']],
   ['whatsapp', 'WhatsApp', ['whatsapp']],
   ['email', 'Email', ['email', 'emailid']],
@@ -33,6 +37,7 @@ const COLUMNS = [ // field, heading in our exports, other headings understood (l
   ['business_address', 'Business Address', ['businessaddress', 'officeaddress']],
   ['business_phone', 'Business Phone', ['businessphone', 'officephone']],
   ['sampradaya', 'Sampradaya', ['sampradaya', 'sampradhay', 'sampraday']],
+  ['gotra', 'Gotra', ['gotra', 'gothra']],
   ['native_place', 'Native Place', ['nativeplace', 'native']],
   ['native_state', 'Native State', ['nativestate']],
   ['address1', 'Address 1', ['address1', 'add1']],
@@ -41,12 +46,16 @@ const COLUMNS = [ // field, heading in our exports, other headings understood (l
   ['city', 'City', ['city']],
   ['pincode', 'Pin Code', ['pincode']],
   ['landline', 'Landline', ['landline']],
+  ['emergency_name', 'Emergency Contact Name', []],
+  ['emergency_phone', 'Emergency Contact Number', []],
 ];
-export const FAMILY_FIELDS = ['sampradaya', 'native_place', 'native_state', 'address1', 'address2', 'address3', 'city', 'pincode', 'landline'];
-export const MEMBER_FIELDS = ['name', 'surname', 'relation', 'relative_name', 'gender', 'marital_status', 'dob', 'anniversary', 'blood_group', 'mobile', 'whatsapp', 'email',
+export const FAMILY_FIELDS = ['sampradaya', 'gotra', 'native_place', 'native_state', 'address1', 'address2', 'address3', 'city', 'pincode', 'landline', 'emergency_name', 'emergency_phone'];
+export const MEMBER_FIELDS = ['name', 'surname', 'relation', 'relative_name', 'gender', 'marital_status', 'dob', 'anniversary', 'parental_family', 'parental_town', 'blood_group', 'blood_donor', 'mobile', 'whatsapp', 'email',
   'education', 'education_detail', 'occupation', 'business_name', 'business_type', 'business_address', 'business_phone'];
 export const LABELS = Object.fromEntries(COLUMNS.map(([f, h]) => [f, h]));
 LABELS.relative_name = 'Name of father / husband / relative';
+LABELS.parental_family = 'Surname of her parental family (peehar)';
+LABELS.parental_town = 'Town of her parental family';
 LABELS.education_detail = 'Course, and school or college';
 LABELS.business_name = 'Business or company name';
 LABELS.business_type = 'Type of business or work';
@@ -187,10 +196,11 @@ export function readWorkbook(XLSX, wb) {
     const first = f => str(ordered.map(p => get(p, f)).find(v => str(v)));
     const [place, state] = parseNative(first('native_place'));
     const family = {
-      sampradaya: parseSampradaya(first('sampradaya')), native_place: place, native_state: tidy(first('native_state')) || state,
+      sampradaya: parseSampradaya(first('sampradaya')), gotra: tidy(first('gotra')), native_place: place, native_state: tidy(first('native_state')) || state,
       address1: tidy(first('address1')), address2: tidy(first('address2')), address3: tidy(first('address3')),
       city: tidy(first('city')) || (first('address1') && !/jaipur/i.test(first('address3')) ? 'Trichy' : ''),
       pincode: first('pincode').replace(/\D/g, ''), landline: tidy(first('landline')),
+      emergency_name: tidy(first('emergency_name')), emergency_phone: str(first('emergency_phone')),
     };
     const members = ordered.map(p => {
       const m = Object.fromEntries(MEMBER_FIELDS.map(f => [f, tidy(get(p, f))]));

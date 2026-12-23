@@ -178,7 +178,7 @@ function duplicates(h) {
   return state.households.filter(x => x !== h && best(x).members.some(m => mine.has(m.mobile))).map(x => `${refText(x.ref_no)} ${fullName(best(x).members[0])}`);
 }
 
-const familyOnly = f => ({ sampradaya: f.sampradaya, native_place: f.native_place, native_state: f.native_state });
+const familyOnly = f => ({ sampradaya: f.sampradaya, gotra: f.gotra, native_place: f.native_place, native_state: f.native_state });
 
 // The family itself removed people, perhaps because they now live separately: keep their details as a new family.
 function separated(h, removed) {
