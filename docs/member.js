@@ -1,6 +1,7 @@
 import { $, el, rpc, linkFor, refText, copy } from './common.js';
 import { familyForm } from './form.js';
 import { contactOf } from './convert.js';
+import { preview } from './preview.js';
 
 const app = $('#app');
 const show = (...n) => { app.replaceChildren(...n.filter(Boolean)); scrollTo(0, 0); };
@@ -45,30 +46,53 @@ function edit(r, who) {
   addEventListener('beforeunload', warn);
   const f = familyForm(r?.data, { onchange: () => { dirty = true; } });
   f.photos?.(r?.photos ?? {});
-  const consent = el('input', { type: 'checkbox', id: 'consent', required: true });
   const err = el('p', { className: 'err', role: 'alert' });
-  const send = el('button', { className: 'primary' }, 'Submit details');
   const form = el('form', { noValidate: true, onsubmit: async e => {
     e.preventDefault(); err.textContent = '';
     const data = f.check();
     if (!data) { err.textContent = 'Some details need correction. Please see the fields marked in red.'; return; }
     if (!contactOf(data)) { err.textContent = 'Please enter a mobile number for at least one family member.'; return; }
+    review(data);
+  } }, f.node, err, el('button', { className: 'primary' }, 'Check my details'), el('p', { className: 'hint center' }, 'Next you will see a preview. Nothing is sent yet.'));
+
+  // The preview. The form stays as it is behind it, and the phone's Back button returns to it.
+  let back = null;
+  history.scrollRestoration = 'manual';
+  const toForm = () => { const at = back; back = null; show(...page); if (at.to == null) scrollTo(0, at.y); else f.goTo?.(at.to); };
+  addEventListener('popstate', () => { if (back) toForm(); });
+  function review(data) {
+  back = { y: scrollY };
+  history.pushState({}, '');
+  const consent = el('input', { type: 'checkbox', id: 'consent', required: true });
+  const err = el('p', { className: 'err', role: 'alert' });
+  const send = el('button', { className: 'primary' }, 'Save and submit');
+  const change = i => { back.to = i; history.back(); };
+  const ok = el('form', { noValidate: true, onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
     if (!consent.checked) { err.textContent = 'Please tick the box above to agree.'; consent.focus(); return; }
     send.disabled = true; send.textContent = 'Sending';
     try {
       const x = who ? await rpc('family_submit', { ...who, p_data: data }) : await rpc('family_register', { p_code: joinCode, p_data: data });
       if (x.state !== 'ok') throw new Error(MESSAGES[x.state]);
       dirty = false; removeEventListener('beforeunload', warn);
+      back = null;
       thanks(x);
     } catch (x) { err.textContent = x.message; }
-    send.disabled = false; send.textContent = 'Submit details';
-  } }, f.node,
+    send.disabled = false; send.textContent = 'Save and submit';
+  } },
   el('label', { className: 'consent' }, consent, el('span', {}, 'These details are correct, and my family agrees that the community office may keep them for community work. They will not be shown to other families.')),
-  err, send);
-  show(el('h1', {}, who ? 'Your family details' : 'Register your family'),
-    el('p', {}, who ? `Reference ${refText(r.ref)}. Please check everything, correct what has changed, and press Submit at the end.`
-      : 'Please fill in the details of everyone in your family and press Submit at the end.'), watch(),
-    r?.status === 'submitted' && el('p', { className: 'note' }, 'You have already sent these details. You can still correct them and submit again.'), form);
+  err, send, el('button', { type: 'button', className: 'secondary wide', onclick: () => change() }, 'Go back and change'));
+  const title = el('h1', { tabIndex: -1 }, 'Check your details');
+  show(title, el('p', {}, 'Please read everything once. To correct something, press Change. When all is right, press Save and submit at the end.'),
+    preview({ data, before: f.originals?.(), photos: r?.photos ?? {}, change }), ok);
+  title.focus({ preventScroll: true });
+  }
+
+  const page = [el('h1', {}, who ? 'Your family details' : 'Register your family'),
+    el('p', {}, who ? `Reference ${refText(r.ref)}. Please check everything and correct what has changed. At the end you will see a preview before you save.`
+      : 'Please fill in the details of everyone in your family. At the end you will see a preview before you save.'), watch(),
+    r?.status === 'submitted' && el('p', { className: 'note' }, 'You have already sent these details. You can still correct them and submit again.'), form];
+  show(...page);
 }
 
 function thanks(x) {

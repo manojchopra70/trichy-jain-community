@@ -55,3 +55,10 @@ test('past members: filter, order, and a sheet that is never read back as member
   const wb = C.toWorkbook(XLSX, [{ no: 1, data: hs[0].data }]); assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['No longer in family']).length, 3);
   assert.deepEqual(C.readWorkbook(XLSX, wb).families[0].data.members.map(m => m.name), ['Z']);
 });
+test('the preview points out what is empty and what may be a slip', async () => {
+  const { emptyOf, doubts } = await import('../docs/preview.js'), now = new Date(2026, 0, 1);
+  assert.deepEqual(emptyOf({ name: 'A', gender: 'Male', marital_status: 'Unmarried', dob: '2015-01-01', blood_group: 'O+', photo: 'x' }, now), [], 'a child needs no mobile');
+  assert.deepEqual(emptyOf({ name: 'A', gender: 'Male', marital_status: 'Married', dob: '1980-01-01' }, now), ['blood_group', 'mobile', 'photo']);
+  const m = { name: 'A', surname: 'B', relation: 'Son of', gender: 'Female' };
+  assert.equal(doubts(m, [m]).length, 1); assert.equal(doubts({ ...m, gender: 'Male' }, [m]).length, 1); assert.equal(doubts({ ...m, name: 'C', gender: '' }, [m]).length, 0);
+});

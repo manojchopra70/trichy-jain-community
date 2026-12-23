@@ -126,7 +126,7 @@ export function familyForm(data, { onchange } = {}) {
   let photoMap = {};
 
   function person(m = {}, open = false) {
-    const p = { fields: {}, photo: photoField(id('p'), m.photo, () => onchange?.()) };
+    const p = { from: open === 'new' ? undefined : m, fields: {}, photo: photoField(id('p'), m.photo, () => onchange?.()) };
     const title = el('span', { className: 'who' }), sub = el('span', { className: 'sub' });
     const retitle = () => {
       const v = n => p.fields[n].get();
@@ -166,7 +166,7 @@ export function familyForm(data, { onchange } = {}) {
     const same = el('button', { type: 'button', className: 'link', onclick: () => { F.whatsapp.focus.value = F.mobile.get(); onchange?.(); } }, 'Same as mobile');
     F.whatsapp.wrap.insertBefore(same, F.whatsapp.wrap.querySelector('.err'));
     const drop = () => { people.splice(people.indexOf(p), 1); p.node.remove(); people.forEach(x => x.retitle()); onchange?.(); };
-    p.node = el('details', { className: 'person', open },
+    p.node = el('details', { className: 'person', open: !!open },
       el('summary', {}, p.photo.thumb, title, sub),
       el('div', { className: 'grid' }, p.photo.node, MEMBER_FIELDS.filter(n => !EXTRA.includes(n)).map(n => F[n].wrap)),
       el('details', { className: 'extra' }, el('summary', {}, 'Education and business', el('span', { className: 'req' }, ' (optional)')), el('div', { className: 'grid' }, EXTRA.map(n => F[n].wrap))),
@@ -191,7 +191,7 @@ export function familyForm(data, { onchange } = {}) {
     el('section', {}, el('h2', {}, 'Family members'),
       el('p', { className: 'hint' }, 'Tap a name to see and change the details. The senior-most man is the head of the family.'), list,
       el('button', { type: 'button', className: 'secondary', onclick: () => {
-        const p = person({ surname: people[0].fields.surname.get() }, true);
+        const p = person({ surname: people[0].fields.surname.get() }, 'new');
         p.fields.name.focus.focus(); onchange?.();
       } }, 'Add a family member'), gone));
   node.addEventListener('input', () => onchange?.());
@@ -228,5 +228,8 @@ export function familyForm(data, { onchange } = {}) {
     for (const m of d.members) for (const k of ['mobile', 'whatsapp']) m[k] = mobileOf(m[k]) || m[k];
     return d;
   }
-  return { node, read, check, photos: map => { photoMap = map; people.forEach(p => p.photo.load(map)); } };
+  // For the preview: the details as they were, and a way back to one person or to the address.
+  const originals = () => (data ? { family: data.family ?? {}, removed: data.removed ?? [], members: people.map(p => p.from) } : null);
+  const goTo = i => { const n = i === 'family' ? node : people[i].node; if (i !== 'family') n.open = true; n.scrollIntoView(); };
+  return { node, read, check, originals, goTo, photos: map => { photoMap = map; people.forEach(p => p.photo.load(map)); } };
 }

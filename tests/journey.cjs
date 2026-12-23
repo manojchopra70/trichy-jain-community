@@ -8,7 +8,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
     [2, 'Demo Wife. T.', null, null, null, null, null, null, null, null, '01.02.1980', null, 'O +ve', 9000000003, null, 'Married ', 'F '],
     [2, 'Tester. K.', 'Demowala', 'Old Tester,', 'Sthanakwasi', 'Phalodhi', 'No:1,', 'Test Street,', 'Test Area,', '620 001.', '03.04.1975', null, 'A1+ve', 9000000002, null, 'yes', 'Male '],
   ]), 'Fair Copy'); X.writeFile(wb, xlsx);
-  const { serve } = await import('./server.js'); const { url, server } = await serve();
+  const { serve } = await import('./server.js'); const { db, url, server } = await serve();
   const b = await chromium.launch(); const problems = [];
   const watch = p => { p.on('console', m => m.type() === 'error' && problems.push(m.text())); p.on('pageerror', e => problems.push(e.message)); };
   const ctx = await b.newContext({ viewport: { width: 1200, height: 850 }, deviceScaleFactor: 2 }); ctx.setDefaultTimeout(8000); const a = await ctx.newPage(); watch(a);
@@ -45,7 +45,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await one.getByText('Same as mobile').click(); await one.getByLabel('Email').fill('bad'); 
   await one.locator('.date').nth(1).locator('select').nth(0).selectOption('31');
   await one.locator('.date').nth(1).locator('select').nth(1).selectOption('2'); await one.locator('.date').nth(1).locator('select').nth(2).selectOption('2001');
-  await p.check('#consent'); await p.click('button:has-text("Submit details")');
+  await p.click('button:has-text("Check my details")'); assert.equal(await p.locator('#consent').count(), 0);
   await p.waitForSelector('text=This date does not exist'); await p.waitForSelector('text=check this email');
   await one.locator('.date').nth(1).locator('select').nth(0).selectOption('12'); await one.getByLabel('Email').fill('tester@example.com');
   await one.locator('input[type=file]').first().setInputFiles({ name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); await one.getByText('cannot be opened as a photo').waitFor();
@@ -64,7 +64,16 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await p.click('text=Add a family member'); const gf = p.locator('details.person[open]').last(); await gf.getByLabel('Name (required)').fill('Grandfather'); await gf.getByLabel('Gender').selectOption('Male'); await gf.getByText('Make head of family').waitFor();
   for (const [i, v] of ['5', '6', '1945'].entries()) await gf.locator('.date').first().locator('select').nth(i).selectOption(v);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll on phone');
-  await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you'); await p.screenshot({ path: out + '/phone-thanks.png' });
+  const tk = p.locator('details.person', { has: p.locator('summary', { hasText: 'Tester K' }) }); await tk.getByLabel('Relation', { exact: true }).selectOption('Daughter of');
+  await p.click('button:has-text("Check my details")'); await p.waitForSelector('h1:has-text("Check your details")'); await p.screenshot({ path: out + '/preview-top.png' }); await p.screenshot({ path: out + '/preview.png', fullPage: true });
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'preview sideways scroll'); assert.equal(await p.locator('.preview .card').count(), 5);
+  const card = t => p.locator('.preview .card', { has: p.locator('h2', { hasText: t }) }); assert.equal(await card('<img').locator('.tag').innerText(), 'New person'); assert.equal(await card('Tester K').locator('.face img').evaluate(i => i.decode().then(() => i.naturalWidth)), 480);
+  await card('Demo Wife T').locator('div.diff', { hasText: 'Surana' }).getByText('Changed').waitFor(); await card('Tester K').getByText('It says "Daughter of" and also "Male"').waitFor(); assert.match(await card('Family and address').innerText(), /Demo Gotra/);
+  assert.equal((await db.query("select count(*)::int n from households where pending is not null")).rows[0].n, 0, 'nothing is sent before Save');
+  await p.getByRole('button', { name: 'Change Tester K Demowala' }).click(); await p.waitForSelector('h1:has-text("Your family details")'); assert.equal(await p.getByLabel('Gotra').inputValue(), 'Demo Gotra'); await tk.getByLabel('Relation', { exact: true }).selectOption('Son of');
+  await p.click('button:has-text("Check my details")'); await p.waitForSelector('h1:has-text("Check your details")'); await p.goBack(); await p.waitForSelector('h1:has-text("Your family details")'); assert.equal(await p.getByLabel('Gotra').inputValue(), 'Demo Gotra', 'the phone Back button loses nothing');
+  await p.click('button:has-text("Check my details")'); await p.waitForSelector('.preview'); assert.equal(await p.locator('.preview .note').count(), 0); await p.click('button:has-text("Save and submit")'); await p.getByText('Please tick the box').waitFor(); await p.locator('#consent').scrollIntoViewIfNeeded(); await p.screenshot({ path: out + '/preview-end.png' });
+  await p.check('#consent'); await p.click('button:has-text("Save and submit")'); await p.waitForSelector('text=Thank you'); await p.screenshot({ path: out + '/phone-thanks.png' });
   await a.reload(); await a.click('nav >> text=Families'); await a.click('.tabs >> text=To review'); await a.click('button.small');
   await a.waitForSelector('text=What the family changed'); await a.waitForTimeout(200); await a.screenshot({ path: out + '/review.png' });
   await a.locator('.diff tr', { hasText: 'New photo' }).waitFor(); await a.locator('.thumb:visible').waitFor(); assert.ok(await a.locator('.thumb:visible').evaluate(i => i.decode().then(() => i.naturalWidth > 0)));
@@ -83,7 +92,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await p.screenshot({ path: out + '/why.png' }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await why.getByRole('button', { name: 'Save' }).click(); await why.waitFor({ state: 'detached' });
   await p.getByText('Bring back').click(); assert.equal(await p.locator('.gone li').count(), 0); await p.locator('.person > summary').last().click(); await p.locator('text=Remove this person').last().click(); await why.getByLabel('Reason', { exact: true }).selectOption('Living separately as another family'); await why.getByRole('button', { name: 'Save' }).click();
   await p.getByText('Change', { exact: true }).click(); await why.getByLabel('New address or area').fill('Demo Nagar'); await why.getByRole('button', { name: 'Save' }).click(); await p.locator('.gone').scrollIntoViewIfNeeded(); await p.screenshot({ path: out + '/gone.png' });
-   await p.check('#consent'); await p.click('button:has-text("Submit details")'); await p.waitForSelector('text=Thank you');
+   await p.click('button:has-text("Check my details")'); await p.locator('.preview .card', { hasText: 'No longer in this family' }).getByText('Demo Nagar').waitFor(); await p.check('#consent'); await p.click('button:has-text("Save and submit")'); await p.waitForSelector('text=Thank you');
   await a.reload(); await a.click('.tile:has-text("To review")'); await a.click('button.small'); await a.click('text=Make a new family with them'); await a.waitForSelector('text=New family made'); await a.screenshot({ path: out + '/removed.png' });
   await a.click('text=Approve and save'); await a.click('.tabs >> text=All families'); await a.waitForSelector('text=TJ-0004');
   await a.click('nav >> text=Past members'); await a.waitForSelector('text=Now in Demo Nagar'); await a.selectOption('#past-why', 'Passed away'); await a.waitForSelector('text=Nobody here'); await a.selectOption('#past-why', ''); await a.screenshot({ path: out + '/past.png' });
@@ -92,7 +101,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
     const back = readWorkbook(X, X.readFile(out + '/export.xlsx')).families.map(x => x.data); assert.ok(back.some(x => x.family.gotra === 'Demo Gotra' && x.family.emergency_name === 'Uncle' && x.family.emergency_phone === '9000000088')); assert.ok(back.some(x => x.members.some(m => m.parental_family === 'Surana'))); }
   await a.click('nav >> text=Settings'); const [vd] = await Promise.all([a.waitForEvent('download'), a.click('text=Download video')]); assert.equal(vd.suggestedFilename(), 'Trichy-Jain-form-guide-Hindi.mp4'); assert.equal(require('fs').statSync(await vd.path()).size, require('fs').statSync(__dirname + '/../docs/guide.mp4').size); const join = (await a.locator('.linkbox').innerText()); 
   const n = await phone.newPage(); watch(n); await n.goto(url + '/help.html'); assert.equal(await n.locator('video').getAttribute('src'), 'guide.mp4'); const [nd] = await Promise.all([n.waitForEvent('download'), n.click('a[download]')]); assert.ok(await nd.path()); await n.screenshot({ path: out + '/help.png' }); await n.goto(join); await n.getByLabel('Name (required)').fill('Test'); await n.getByLabel('Surname', { exact: true }).fill('Nahar'); await n.getByLabel('Mobile', { exact: true }).fill('98765 43210');
-  await n.check('#consent'); await n.click('button:has-text("Submit details")'); await n.waitForSelector('text=Keep this private link');
+  await n.click('button:has-text("Check my details")'); assert.equal(await n.getByText('Changes made').count(), 0); await n.screenshot({ path: out + '/preview-new.png', fullPage: true }); await n.check('#consent'); await n.click('button:has-text("Save and submit")'); await n.waitForSelector('text=Keep this private link');
   await a.setViewportSize({ width: 390, height: 800 }); await a.reload(); await a.waitForSelector('h1:has-text("Dashboard")'); await a.screenshot({ path: out + '/dash-phone.png', fullPage: true });
   assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'dashboard sideways scroll');
   await a.click('.barrow:has-text("O+")'); await a.waitForSelector('text=1 person'); assert.equal(await a.inputValue('#f-blood_group'), 'O+'); assert.equal(await a.locator('tbody tr').count(), 1);
