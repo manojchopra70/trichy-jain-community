@@ -36,7 +36,7 @@ button:disabled { opacity: .55; cursor: default; }
 .people { margin: 12px 0; border-top: 1px solid var(--line); }
 .person { border-bottom: 1px solid var(--line); } .person > .grid { padding-top: 8px; } .person[open] { padding-bottom: 12px; }
 summary { cursor: pointer; padding: 12px 2px; min-height: 48px; } .person summary:hover { background: var(--soft); }
-.person > summary { list-style: none; position: relative; padding-right: 36px; } .person > summary::after { content: ""; position: absolute; right: 10px; top: 20px; width: 9px; height: 9px; border: solid var(--navy); border-width: 0 2px 2px 0; transform: rotate(45deg); } .person[open] > summary::after { transform: rotate(-135deg); top: 24px; }
+.person > summary, .extra > summary { list-style: none; position: relative; padding-right: 36px; } .person > summary::after, .extra > summary::after { content: ""; position: absolute; right: 10px; top: 20px; width: 9px; height: 9px; border: solid var(--navy); border-width: 0 2px 2px 0; transform: rotate(45deg); } .person[open] > summary::after, .extra[open] > summary::after { transform: rotate(-135deg); top: 24px; }
 .who { font-weight: 600; } .sub { color: var(--muted); font-size: .9rem; margin-left: 10px; }
 .consent { display: flex; gap: 12px; font-weight: 400; margin: 8px 0 18px; }
 .linkbox { background: var(--soft); padding: 12px; border-radius: 8px; overflow-wrap: anywhere; max-width: none; }
@@ -79,3 +79,5 @@ td.num a { color: #2b46b0; } .phone-only { display: none; } @media (max-width: 6
 .photo { display: flex; gap: 16px; align-items: center; } .photo > img, .photo > .none { width: 120px; height: 120px; flex: none; border-radius: 8px; object-fit: cover; background: var(--soft); } .photo > .none { display: grid; place-items: center; text-align: center; color: var(--muted); font-size: .8rem; }
 .photo .actions { margin: 0; gap: 8px 12px; } .thumb { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; vertical-align: middle; margin-right: 10px; }
 .move { margin-top: 12px; } .move input { padding: 0; border: 0; accent-color: var(--navy); }
+.extra { margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 8px; padding: 0 14px; } .extra summary { font-weight: 600; } .extra[open] { padding-bottom: 4px; }
+.guide { display: block; width: 100%; max-width: 420px; margin: 16px auto; border-radius: 12px; background: var(--soft); } .watch { display: inline-block; margin: 14px 0; color: #2b46b0; font-weight: 600; }

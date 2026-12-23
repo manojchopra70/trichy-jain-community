@@ -3,7 +3,7 @@ import { familyForm } from './form.js';
 import { contactOf } from './convert.js';
 
 const app = $('#app');
-const show = (...n) => { app.replaceChildren(...n); scrollTo(0, 0); };
+const show = (...n) => { app.replaceChildren(...n.filter(Boolean)); scrollTo(0, 0); };
 const hash = location.hash.slice(1);
 const joinCode = hash.startsWith('join-') ? hash.slice(5) : null;
 
@@ -14,6 +14,7 @@ const MESSAGES = {
   wrong: 'These do not match our records. Type the surname as shown in the WhatsApp message, and the last 4 digits of the mobile number the message came to. If it still does not work, please contact the community office.',
 };
 
+const watch = () => el('a', { className: 'watch', href: 'help.html', target: '_blank', rel: 'noopener' }, 'Watch how to fill this form (video in Hindi)');
 const plain = (title, text) => show(el('h1', {}, title), el('p', {}, text));
 
 function askWho() {
@@ -35,7 +36,7 @@ function askWho() {
   el('div', { className: 'field' }, el('label', { htmlFor: 'surname' }, 'Family surname'), surname, el('p', { className: 'hint' }, 'Type it as shown in the WhatsApp message.')),
   el('div', { className: 'field' }, el('label', { htmlFor: 'last4' }, 'Last 4 digits of your mobile number'), last4, el('p', { className: 'hint' }, 'The number on which you received the message.')),
   err, go);
-  show(el('h1', {}, 'Jai Jinendra'), el('p', {}, 'Please confirm two things so that only your family can see your details.'), form);
+  show(el('h1', {}, 'Jai Jinendra'), el('p', {}, 'Please confirm two things so that only your family can see your details.'), form, watch());
 }
 
 function edit(r, who) {
@@ -66,7 +67,7 @@ function edit(r, who) {
   err, send);
   show(el('h1', {}, who ? 'Your family details' : 'Register your family'),
     el('p', {}, who ? `Reference ${refText(r.ref)}. Please check everything, correct what has changed, and press Submit at the end.`
-      : 'Please fill in the details of everyone in your family and press Submit at the end.'),
+      : 'Please fill in the details of everyone in your family and press Submit at the end.'), watch(),
     r?.status === 'submitted' && el('p', { className: 'note' }, 'You have already sent these details. You can still correct them and submit again.'), form);
 }
 

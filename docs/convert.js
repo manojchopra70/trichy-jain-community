@@ -1,4 +1,5 @@
 // Excel <-> family records. Reads the community's old sheet and also the sheets this software exports.
+import { headFirst } from './head.js';
 export const OPTIONS = {
   sampradaya: ['Murtipujak', 'Sthanakwasi', 'Terapanthi', 'Digambar'],
   native_state: ['Rajasthan', 'Gujarat'],
@@ -6,6 +7,8 @@ export const OPTIONS = {
   gender: ['Male', 'Female'],
   marital_status: ['Married', 'Unmarried', 'Widowed', 'Divorced'],
   blood_group: ['A+', 'A-', 'A1+', 'A1-', 'B+', 'B-', 'AB+', 'AB-', 'A1B+', 'A1B-', 'O+', 'O-'],
+  education: ['Up to 10th', '12th', 'Diploma', 'Graduate', 'Post-graduate', 'Professional (CA, Doctor, Engineer, Lawyer)', 'Doctorate (PhD)', 'Studying in school', 'Studying in college'],
+  occupation: ['Business', 'Job', 'Professional practice', 'Student', 'Homemaker', 'Retired', 'Not working'],
 };
 
 const COLUMNS = [ // field, heading in our exports, other headings understood (letters only, lower case)
@@ -22,6 +25,13 @@ const COLUMNS = [ // field, heading in our exports, other headings understood (l
   ['mobile', 'Mobile', ['mobile', 'cellno', 'phonenumber']],
   ['whatsapp', 'WhatsApp', ['whatsapp']],
   ['email', 'Email', ['email', 'emailid']],
+  ['education', 'Education', ['education', 'qualification']],
+  ['education_detail', 'Course and College', ['courseandcollege']],
+  ['occupation', 'Occupation', ['occupation', 'profession']],
+  ['business_name', 'Business Name', ['businessname', 'companyname']],
+  ['business_type', 'Type of Business', ['typeofbusiness']],
+  ['business_address', 'Business Address', ['businessaddress', 'officeaddress']],
+  ['business_phone', 'Business Phone', ['businessphone', 'officephone']],
   ['sampradaya', 'Sampradaya', ['sampradaya', 'sampradhay', 'sampraday']],
   ['native_place', 'Native Place', ['nativeplace', 'native']],
   ['native_state', 'Native State', ['nativestate']],
@@ -33,9 +43,13 @@ const COLUMNS = [ // field, heading in our exports, other headings understood (l
   ['landline', 'Landline', ['landline']],
 ];
 export const FAMILY_FIELDS = ['sampradaya', 'native_place', 'native_state', 'address1', 'address2', 'address3', 'city', 'pincode', 'landline'];
-export const MEMBER_FIELDS = ['name', 'surname', 'relation', 'relative_name', 'gender', 'marital_status', 'dob', 'anniversary', 'blood_group', 'mobile', 'whatsapp', 'email'];
+export const MEMBER_FIELDS = ['name', 'surname', 'relation', 'relative_name', 'gender', 'marital_status', 'dob', 'anniversary', 'blood_group', 'mobile', 'whatsapp', 'email',
+  'education', 'education_detail', 'occupation', 'business_name', 'business_type', 'business_address', 'business_phone'];
 export const LABELS = Object.fromEntries(COLUMNS.map(([f, h]) => [f, h]));
 LABELS.relative_name = 'Name of father / husband / relative';
+LABELS.education_detail = 'Course, and school or college';
+LABELS.business_name = 'Business or company name';
+LABELS.business_type = 'Type of business or work';
 
 const str = v => String(v ?? '').replace(/\s+/g, ' ').trim();
 const letters = v => str(v).toLowerCase().replace(/[^a-z]/g, '');
@@ -208,7 +222,7 @@ export function readWorkbook(XLSX, wb) {
       }
       return m;
     });
-    const data = { family, members };
+    const data = { family, members: headFirst(members) };
     if (!contactOf(data)) note(main, 'mobile', 'Nobody in this family has a mobile number, so WhatsApp cannot be used.');
     families.push({
       no, data,

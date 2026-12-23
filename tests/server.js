@@ -33,7 +33,7 @@ export async function database() {
 
 export async function serve(port = 0, change = (f, b) => b) {
   const db = await database();
-  const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
+  const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', jpg: 'image/jpeg', mp4: 'video/mp4' };
   const server = http.createServer(async (q, s) => {
     const { pathname: p } = new URL(q.url, 'http://x');
     const json = (code, v) => { s.writeHead(code, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(v ?? null)); };

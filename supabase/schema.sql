@@ -27,6 +27,9 @@ Number: the last 4 digits of the mobile number on which you received this messag
 
 You may also add a photo of each family member if you wish. It is not compulsory.
 
+How to fill it (video in Hindi):
+https://manojchopra70.github.io/trichy-jain-community/help.html
+
 Your reference number is {ref}. This link is only for your family, so please do not forward it.'
 );
 insert into settings default values;
@@ -92,7 +95,8 @@ begin
   end if;
   for m in select value from jsonb_array_elements(d -> 'members') loop
     m := _pick(m, array['name','surname','relation','relative_name','gender','marital_status',
-                        'dob','anniversary','blood_group','mobile','whatsapp','email']);
+                        'dob','anniversary','blood_group','mobile','whatsapp','email','education','education_detail',
+                        'occupation','business_name','business_type','business_address','business_phone']);
     if m ->> 'name' = '' then raise exception 'Every family member needs a name'; end if;
     foreach f in array array['dob','anniversary'] loop
       if m ->> f <> '' then

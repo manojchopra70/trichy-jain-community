@@ -2,6 +2,7 @@ import { $, el, auth, linkFor, refText, copy } from './common.js';
 import { familyForm } from './form.js';
 import { dashboard } from './dashboard.js';
 import { updateAtStart, watchForUpdates } from './update.js';
+import { headFirst } from './head.js';
 import { contactOf, contactsOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
 
 const app = $('#app'), nav = $('#nav');
@@ -183,7 +184,7 @@ const familyOnly = f => ({ sampradaya: f.sampradaya, native_place: f.native_plac
 function separated(h, removed) {
   const names = removed.map(fullName).join(', ');
   const b = button('Make a new family with them', () => run(b, async () => {
-    await auth.rpc('admin_save', { p_id: null, p_data: { family: familyOnly(h.data.family), members: removed } });
+    await auth.rpc('admin_save', { p_id: null, p_data: { family: familyOnly(h.data.family), members: headFirst(removed) } });
     b.replaceWith(el('p', {}, 'New family made. After you approve this one, find it under "Not sent" to add the address and send its link.'));
   }));
   return el('div', { className: 'note' }, el('p', {}, `Removed: ${names}. If they now live separately, keep their details as a new family before you approve.`), b);
@@ -201,7 +202,7 @@ function splitter(h) {
     detail(state.households.find(x => x.id === id), 'New family made. Please add the new address, check the details and press Save.');
   }));
   return el('details', { className: 'legacy' }, el('summary', {}, 'This family has separated'),
-    el('p', {}, 'Tick everyone who now lives separately. They get their own family, reference number and private link. The first person ticked becomes the main contact.'),
+    el('p', {}, 'Tick everyone who now lives separately. They get their own family, reference number and private link. The senior-most man among them becomes the head.'),
     h.data.members.map((m, i) => el('label', { className: 'consent', htmlFor: `move${i}` }, boxes[i], el('span', {}, fullName(m)))), el('div', {}, go));
 }
 

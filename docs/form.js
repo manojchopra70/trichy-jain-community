@@ -1,9 +1,12 @@
 // The family form, used by families and by the admin.
 import { el } from './common.js';
 import { photoField } from './photo.js';
+import { headFirst } from './head.js';
 import { OPTIONS, LABELS, FAMILY_FIELDS, MEMBER_FIELDS, mobileOf, whatsappNumber, validDate } from './convert.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EXTRA = ['education', 'education_detail', 'occupation', 'business_name', 'business_type', 'business_address', 'business_phone'];
+const NO_BUSINESS = ['Student', 'Homemaker', 'Retired', 'Not working'];
 const OTHER = '\u0000other';
 let uid = 0;
 
@@ -73,6 +76,8 @@ export function familyForm(data, { onchange } = {}) {
     landline: text('landline', f.landline, { type: 'tel' }),
   };
   const people = [];
+  const brief = p => ({ p, gender: p.fields.gender.get(), dob: p.fields.dob.get() });
+  const toFront = p => { people.splice(people.indexOf(p), 1); people.unshift(p); list.prepend(p.node); people.forEach(x => x.retitle()); };
   const list = el('div', { className: 'people' });
 
   function person(m = {}, open = false) {
@@ -81,9 +86,13 @@ export function familyForm(data, { onchange } = {}) {
     const retitle = () => {
       const v = n => p.fields[n].get();
       title.textContent = [v('name'), v('surname')].filter(Boolean).join(' ') || 'New family member';
-      sub.textContent = [people[0] === p && 'Main contact', v('gender'), v('marital_status')].filter(Boolean).join(', ');
+      sub.textContent = [people[0] === p && 'Head of family', v('gender'), v('marital_status')].filter(Boolean).join(', ');
       p.fields.anniversary.wrap.hidden = v('marital_status') === 'Unmarried' || v('marital_status') === '';
+      for (const n of EXTRA.slice(3)) p.fields[n].wrap.hidden = NO_BUSINESS.includes(v('occupation'));
+      p.makeHead.hidden = people[0] === p || !v('name') || headFirst([p, ...people.filter(x => x !== p)].map(brief))[0].p !== p;
     };
+    // Offered only where the dates of birth do not already decide, for example when they are missing.
+    p.makeHead = el('button', { type: 'button', className: 'link', hidden: true, onclick: () => { toFront(p); onchange?.(); } }, 'Make head of family');
     const F = p.fields;
     F.name = text('name', m.name, {}, { required: true });
     F.surname = text('surname', m.surname);
@@ -97,11 +106,20 @@ export function familyForm(data, { onchange } = {}) {
     F.mobile = text('mobile', m.mobile, { type: 'tel', inputMode: 'tel' });
     F.whatsapp = text('whatsapp', m.whatsapp, { type: 'tel', inputMode: 'tel' });
     F.email = text('email', m.email, { type: 'email' });
+    F.education = field('education', choice(id('e'), m.education ?? '', OPTIONS.education ?? [], { other: true }));
+    F.education_detail = text('education_detail', m.education_detail, { placeholder: 'For example B.Com, National College' });
+    F.occupation = field('occupation', choice(id('o'), m.occupation ?? '', OPTIONS.occupation ?? [], { other: true, onchange: retitle }));
+    F.business_name = text('business_name', m.business_name);
+    F.business_type = text('business_type', m.business_type, { placeholder: 'For example textiles, jewellery, finance' });
+    F.business_address = text('business_address', m.business_address);
+    F.business_phone = text('business_phone', m.business_phone, { type: 'tel', inputMode: 'tel' });
     const same = el('button', { type: 'button', className: 'link', onclick: () => { F.whatsapp.focus.value = F.mobile.get(); onchange?.(); } }, 'Same as mobile');
     F.whatsapp.wrap.insertBefore(same, F.whatsapp.wrap.querySelector('.err'));
     p.node = el('details', { className: 'person', open },
       el('summary', {}, p.photo.thumb, title, sub),
-      el('div', { className: 'grid' }, p.photo.node, MEMBER_FIELDS.map(n => F[n].wrap)),
+      el('div', { className: 'grid' }, p.photo.node, MEMBER_FIELDS.filter(n => !EXTRA.includes(n)).map(n => F[n].wrap)),
+      el('details', { className: 'extra' }, el('summary', {}, 'Education and business', el('span', { className: 'req' }, ' (optional)')), el('div', { className: 'grid' }, EXTRA.map(n => F[n].wrap))),
+      p.makeHead,
       el('button', { type: 'button', className: 'link danger', onclick: () => {
         if (people.length === 1) return alert('A family needs at least one person.');
         if (!confirm(`Remove ${title.textContent} from this family?`)) return;
@@ -119,7 +137,7 @@ export function familyForm(data, { onchange } = {}) {
   const node = el('div', { className: 'family-form' },
     el('section', {}, el('h2', {}, 'Family and address'), el('div', { className: 'grid' }, FAMILY_FIELDS.map(n => fam[n].wrap))),
     el('section', {}, el('h2', {}, 'Family members'),
-      el('p', { className: 'hint' }, 'Tap a name to see and change the details. The first person is the main contact.'), list,
+      el('p', { className: 'hint' }, 'Tap a name to see and change the details. The senior-most man is the head of the family.'), list,
       el('button', { type: 'button', className: 'secondary', onclick: () => {
         const p = person({ surname: people[0].fields.surname.get() }, true);
         p.fields.name.focus.focus(); onchange?.();
@@ -129,7 +147,7 @@ export function familyForm(data, { onchange } = {}) {
 
   const read = () => ({
     family: Object.fromEntries(FAMILY_FIELDS.map(n => [n, fam[n].get()])),
-    members: people.map(p => ({ ...(p.photo.get() && { photo: p.photo.get() }), ...Object.fromEntries(MEMBER_FIELDS.map(n => [n, n === 'anniversary' && p.fields.anniversary.wrap.hidden ? '' : p.fields[n].get()])) })),
+    members: people.map(p => ({ ...(p.photo.get() && { photo: p.photo.get() }), ...Object.fromEntries(MEMBER_FIELDS.map(n => [n, p.fields[n].wrap.hidden ? '' : p.fields[n].get()])) })),
   });
 
   // Shows problems beside the fields and moves to the first one.
@@ -148,6 +166,8 @@ export function familyForm(data, { onchange } = {}) {
       test(F.email, F.email.get() && !/^\S+@\S+\.\S+$/.test(F.email.get()) && 'Please check this email address.', p);
     }
     if (firstBad) { firstBad.focus.focus({ preventScroll: true }); firstBad.wrap.scrollIntoView({ block: 'center' }); return null; }
+    const head = headFirst(people.map(brief))[0].p;
+    if (head !== people[0]) toFront(head);
     const d = read();
     d.family.pincode = pin;
     for (const m of d.members) for (const k of ['mobile', 'whatsapp']) m[k] = mobileOf(m[k]) || m[k];

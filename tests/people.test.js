@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { surnameGroup, peopleOf, matching, countBy, ageOf, UNKNOWN } from '../docs/people.js';
+import { headFirst } from '../docs/head.js';
 const today = new Date(2026, 11, 28);
 const fam = (status, address3, members) => ({ status, data: { family: { address3, sampradaya: '' }, members } });
 const people = peopleOf([
@@ -27,4 +28,13 @@ test('other spellings go to the correct surname, different surnames stay apart',
   const g = l => l.split(',').map(surnameGroup).join();
   assert.equal(g('Parekh,Gulecha,Chajed,Rakhecha,Sri Srimal,Gidiya,Balgotha,Bhanshali,Sethiya'), 'Parakh,Golecha,Chajjed,Rakecha,Srisrimal,Gidia,Balgota,Bhansali,Sethia');
   assert.equal(g('parakh,Gadiya,Bhandari,Sheth,Kothari,'), 'Parakh,Gadiya,Bhandari,Sheth,Kothari,');
+});
+test('the senior-most man is the head of the family', () => {
+  const order = l => headFirst(l.split(' ').map(x => { const [n, g, dob = ''] = x.split(':'); return { n, gender: { m: 'Male', f: 'Female' }[g] ?? '', dob }; })).map(m => m.n).join('');
+  assert.equal(order('a:f:1950-01-01 b:m:1975-01-01 c:m:1970-01-01'), 'cab', 'a man before a woman, the older one first');
+  assert.equal(order('a:m:1980-01-01 b:m:1955-01-01'), 'ba');
+  assert.equal(order('a:m b:m:1975-01-01'), 'ab', 'a head without a date keeps his place');
+  assert.equal(order('a:m:1975-01-01 b:m'), 'ab');
+  assert.equal(order('a:f:1980-01-01 b:m:2015-01-01'), 'ab', 'a child is not made head');
+  assert.equal(order('a:f b:f:1950-01-01'), 'ab'); assert.equal(order('a:'), 'a');
 });

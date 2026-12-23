@@ -24,7 +24,7 @@ export function dashboard(households, { openFamilies, openFamily }) {
     return el('div', { className: 'field' }, el('label', { htmlFor: `f-${k}` }, label), controls[k]);
   };
   const choices = (k, order) => [['', 'All'], ...countBy(people, k, order ?? [...new Set(people.map(p => p[k]).filter(Boolean))].sort()).map(([v]) => [v, say(v)])];
-  controls.text = el('input', { type: 'search', id: 'f-text', value: f.text ?? '', placeholder: 'Name, mobile, street or pin code', oninput: e => { f.text = e.target.value; limit = PAGE; draw(); } });
+  controls.text = el('input', { type: 'search', id: 'f-text', value: f.text ?? '', placeholder: 'Name, mobile, business, street or pin code', oninput: e => { f.text = e.target.value; limit = PAGE; draw(); } });
 
   const facet = (k, title, order) => {
     const all = countBy(matching(people, f, { except: k }), k, order);
