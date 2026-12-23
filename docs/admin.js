@@ -3,6 +3,7 @@ import { familyForm } from './form.js';
 import { dashboard } from './dashboard.js';
 import { updateAtStart, watchForUpdates } from './update.js';
 import { headFirst } from './head.js';
+import { REASONS, MISTAKE, SEPARATE, describe, details, partDate, pastPeople } from './past.js';
 import { contactOf, contactsOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
 
 const app = $('#app'), nav = $('#nav');
@@ -59,7 +60,7 @@ async function load() { state = await auth.rpc('admin_load'); }
 async function start() {
   if (!auth.session) return login();
   try { await load(); } catch (e) { auth.logout(); return login(e.status === 403 ? 'Your login works, but it has not been given office access yet.' : e.message); }
-  nav.replaceChildren(button('Dashboard', leave(overview), 'link'), button('Families', leave(list), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
+  nav.replaceChildren(button('Dashboard', leave(overview), 'link'), button('Families', leave(list), 'link'), button('Past members', leave(past), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
     button('Sign out', leave(() => { auth.logout(); location.reload(); }), 'link'));
   overview();
 }
@@ -182,8 +183,14 @@ function changes(a, b) {
     cmp(fullName(m), MEMBER_FIELDS, old, m);
     if ((old.photo ?? '') !== (m.photo ?? '')) out.push([fullName(m), 'Photo', old.photo ? 'Earlier photo' : 'blank', m.photo ? 'New photo (see below)' : 'Removed']);
   }
-  for (const m of left) out.push([fullName(m), 'Person', '', 'Removed']);
-  return { list: out, removed: left };
+  const same = m => x => x.name === m.name && x.dob === m.dob, gone = b.removed ?? [];
+  for (const m of left) if (!gone.some(same(m))) out.push([fullName(m), 'Person', '', 'Removed']);
+  for (const m of gone) {
+    const old = (a.removed ?? []).find(same(m)), text = describe(m);
+    if (!old || describe(old) !== text) out.push([fullName(m), 'No longer in family', old ? describe(old) : '', text]);
+  }
+  // Only those who may need a family of their own.
+  return { list: out, removed: left.filter(m => [undefined, SEPARATE].includes(gone.find(same(m))?.left_reason)) };
 }
 
 function duplicates(h) {
@@ -265,6 +272,27 @@ function detail(h, message) {
   show(...parts.filter(Boolean));
 }
 
+// Everyone whose family said that they married, moved, passed away and so on.
+let pastReason = '', pastText = '';
+function past() {
+  home = past;
+  const out = el('div');
+  const draw = () => {
+    const hits = pastPeople(state.households, { reason: pastReason, text: pastText });
+    out.replaceChildren(el('p', { role: 'status' }, el('strong', {}, `${hits.length} ${hits.length === 1 ? 'person' : 'people'}`)),
+      hits.length ? el('div', { className: 'scroll' }, el('table', { className: 'diff past' }, el('thead', {}, el('tr', {}, ['Name', 'Reason', 'Date', 'Details', 'Family'].map(t => el('th', { scope: 'col' }, t)))),
+        el('tbody', {}, hits.map(({ m, h }) => el('tr', {}, el('td', {}, el('strong', {}, fullName(m)), el('div', { className: 'muted' }, [m.relation && m.relative_name && `${m.relation} ${m.relative_name}`, m.dob && `Born ${showDate(m.dob)}`].filter(Boolean).join(', '))),
+          el('td', {}, m.left_reason), el('td', { className: 'num' }, partDate(m.left_date)), el('td', {}, details(m)), el('td', {}, button(refText(h.ref_no), () => detail(h), 'link name')))))))
+        : el('p', { className: 'muted' }, 'Nobody here. A person appears after somebody is removed from a family with a reason, and you approve it.'));
+  };
+  const why = el('select', { id: 'past-why', onchange: () => { pastReason = why.value; draw(); } }, el('option', { value: '' }, 'All reasons'), Object.keys(REASONS).filter(r => r !== MISTAKE).map(r => el('option', { value: r }, r)));
+  why.value = pastReason;
+  const find = el('input', { type: 'search', id: 'past-text', value: pastText, placeholder: 'Name, town or married to', oninput: () => { pastText = find.value; draw(); } });
+  draw();
+  show(el('h1', {}, 'Past members'), el('p', {}, 'People who are no longer in a family: married, moved, passed away or for another reason.'),
+    el('div', { className: 'grid' }, el('div', { className: 'field' }, el('label', { htmlFor: 'past-why' }, 'Reason'), why), el('div', { className: 'field' }, el('label', { htmlFor: 'past-text' }, 'Search'), find)), out);
+}
+
 function excel() {
   const out = el('div');
   const down = button('Download all families as Excel', () => run(down, async () => {
@@ -278,7 +306,7 @@ function excel() {
     catch (e) { out.replaceChildren(el('p', { className: 'err', role: 'alert' }, e.message)); }
   } });
   show(el('h1', {}, 'Excel'),
-    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included. Photos are not part of the Excel file.'), down),
+    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included. Past members are on a second sheet. Photos are not part of the Excel file.'), down),
     el('section', {}, el('h2', {}, 'Bring in a sheet'),
       el('p', {}, 'Needs one row for each person, with a family number in the first column. Your old sheet already has this.'),
       state.households.length > 0 && el('p', { className: 'note' }, `${state.households.length} families are already here. Importing adds new families; it does not update existing ones.`),

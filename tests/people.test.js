@@ -45,3 +45,13 @@ test('every field survives going to Excel and back', async () => {
   const data = { family: make(C.FAMILY_FIELDS), members: [make(C.MEMBER_FIELDS)] };
   assert.deepEqual(C.readWorkbook(XLSX, C.toWorkbook(XLSX, [{ no: 1, data }])).families[0].data, data);
 });
+test('past members: filter, order, and a sheet that is never read back as members', async () => {
+  const { pastPeople, describe } = await import('../docs/past.js'), XLSX = (await import('xlsx')).default, C = await import('../docs/convert.js');
+  const r = (name, left_reason, left_date, x) => ({ name, left_reason, left_date, ...x });
+  const hs = [{ ref_no: 1, data: { family: {}, members: [{ name: 'Z', surname: 'Q' }], removed: [r('A', 'Passed away', '2011-03-05'), r('B', 'Married and settled elsewhere', '2019', { left_spouse: 'Demo', left_town: 'Pune' }), r('C', 'Entered by mistake', '')] } }, { ref_no: 2, data: null, pending: { removed: [r('D', 'Passed away', '')] } }];
+  const names = f => pastPeople(hs, f).map(x => x.m.name).join('');
+  assert.equal(names(), 'BA'); assert.equal(names({ reason: 'Passed away' }), 'A'); assert.equal(names({ text: 'pune' }), 'B');
+  assert.equal(describe(hs[0].data.removed[0]), 'Passed away. 05-03-2011');
+  const wb = C.toWorkbook(XLSX, [{ no: 1, data: hs[0].data }]); assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['No longer in family']).length, 3);
+  assert.deepEqual(C.readWorkbook(XLSX, wb).families[0].data.members.map(m => m.name), ['Z']);
+});

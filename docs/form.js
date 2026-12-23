@@ -2,6 +2,7 @@
 import { el } from './common.js';
 import { photoField } from './photo.js';
 import { headFirst } from './head.js';
+import { REASONS, LEFT_FIELDS, describe } from './past.js';
 import { OPTIONS, LABELS, FAMILY_FIELDS, MEMBER_FIELDS, mobileOf, whatsappNumber, validDate } from './convert.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -29,7 +30,7 @@ function choice(id, value, options, { other, onchange } = {}) {
 }
 
 // Day / month / year lists: far easier on a phone than scrolling a calendar back to 1950.
-function dateInput(id, value) {
+function dateInput(id, value, partial) { // partial: the year alone, or month and year, is enough
   const [y, m, d] = value ? value.split('-').map(Number) : [];
   const year = new Date().getFullYear();
   const day = el('select', { id, 'aria-label': 'Day' }, option('', 'Day'), Array.from({ length: 31 }, (_, i) => option(i + 1)));
@@ -38,10 +39,12 @@ function dateInput(id, value) {
   day.value = d ?? ''; month.value = m ?? ''; yr.value = y ?? '';
   return {
     node: el('div', { className: 'date' }, day, month, yr), focus: day,
-    get: () => (yr.value && month.value && day.value ? `${yr.value}-${month.value.padStart(2, '0')}-${day.value.padStart(2, '0')}` : ''),
+    get: () => partial ? [yr.value, month.value.padStart(2, '0'), day.value.padStart(2, '0')].slice(0, !month.value ? 1 : !day.value ? 2 : 3).join('-') : (yr.value && month.value && day.value ? `${yr.value}-${month.value.padStart(2, '0')}-${day.value.padStart(2, '0')}` : ''),
     problem: () => {
       const n = [day, month, yr].filter(s => s.value).length;
       if (n === 0) return '';
+      if (partial && !day.value && yr.value) return validDate(+yr.value, +month.value || 1, 1) ? '' : 'This date is in the future.';
+      if (partial && !yr.value) return 'Choose the year.';
       if (n < 3) return 'Choose day, month and year.';
       return validDate(+yr.value, +month.value, +day.value) ? '' : 'This date does not exist or is in the future.';
     },
@@ -58,6 +61,35 @@ function field(name, control, { hint, wide, required } = {}) {
     control.focus.setAttribute('aria-invalid', String(!!text));
     text ? control.focus.setAttribute('aria-describedby', err.id) : control.focus.removeAttribute('aria-describedby');
   } };
+}
+
+// Asks why a person is being removed. done(answers) is called only when it is confirmed.
+function askWhy(name, old, done) {
+  const sel = el('select', { id: 'why' }, option('', 'Choose'), Object.keys(REASONS).map(r => option(r)));
+  sel.value = old.left_reason ?? '';
+  const err = el('p', { className: 'err', role: 'alert' }), rows = {};
+  for (const k of LEFT_FIELDS.slice(1)) {
+    const c = k === 'left_date' ? dateInput(`why-${k}`, old[k], true) : textInput(`why-${k}`, old[k] ?? '');
+    const label = el('label', { htmlFor: c.focus.id });
+    rows[k] = { ...c, label, wrap: el('div', { className: 'field' }, label, c.node) };
+  }
+  const asked = () => REASONS[sel.value] ?? {};
+  const draw = () => { for (const [k, r] of Object.entries(rows)) { r.wrap.hidden = !(k in asked()); r.label.textContent = asked()[k] ?? ''; } err.textContent = ''; };
+  sel.addEventListener('change', draw);
+  draw();
+  const box = el('dialog', { 'aria-label': `Why is ${name} being removed?`, onclose: () => box.remove() },
+    el('h2', {}, `Why is ${name} being removed?`),
+    el('div', { className: 'field' }, el('label', { htmlFor: 'why' }, 'Reason'), sel), Object.values(rows).map(r => r.wrap),
+    el('p', { className: 'hint' }, 'If you do not know a detail, leave it empty. For a date, the year alone is enough.'), err,
+    el('div', { className: 'actions' }, el('button', { type: 'button', className: 'primary', onclick: () => {
+      if (!sel.value) { err.textContent = 'Please choose a reason.'; return; }
+      const wrong = 'left_date' in asked() && rows.left_date.problem();
+      if (wrong) { err.textContent = wrong; return; }
+      done({ left_reason: sel.value, ...Object.fromEntries(Object.keys(asked()).map(k => [k, rows[k].get()])) });
+      box.close();
+    } }, 'Save'), el('button', { type: 'button', className: 'secondary', onclick: () => box.close() }, 'Cancel')));
+  document.body.append(box);
+  box.showModal();
 }
 
 export function familyForm(data, { onchange } = {}) {
@@ -79,9 +111,19 @@ export function familyForm(data, { onchange } = {}) {
     emergency_phone: text('emergency_phone', f.emergency_phone, { type: 'tel', inputMode: 'tel' }, { hint: 'Optional' }),
   };
   const people = [];
+  const one = p => ({ ...(p.photo.get() && { photo: p.photo.get() }), ...Object.fromEntries(MEMBER_FIELDS.map(n => [n, p.fields[n].wrap.hidden ? '' : p.fields[n].get()])) });
   const brief = p => ({ p, gender: p.fields.gender.get(), dob: p.fields.dob.get() });
   const toFront = p => { people.splice(people.indexOf(p), 1); people.unshift(p); list.prepend(p.node); people.forEach(x => x.retitle()); };
   const list = el('div', { className: 'people' });
+  const removed = [...(data?.removed ?? [])], gone = el('div', { className: 'gone' });
+  const link = (text, onclick) => el('button', { type: 'button', className: 'link', onclick }, text);
+  const drawRemoved = () => gone.replaceChildren(...(removed.length ? [el('h3', {}, 'No longer in this family'), el('ul', {}, removed.map((m, i) => {
+    const name = [m.name, m.surname].filter(Boolean).join(' ');
+    return el('li', {}, el('strong', {}, name), el('div', { className: 'muted' }, describe(m)), el('div', { className: 'actions' },
+      link('Change', () => askWhy(name, m, why => { removed[i] = { ...Object.fromEntries(Object.entries(m).filter(([k]) => !LEFT_FIELDS.includes(k))), ...why }; drawRemoved(); onchange?.(); })),
+      link('Bring back', () => { removed.splice(i, 1); person(m).photo.load(photoMap); drawRemoved(); onchange?.(); })));
+  }))] : []));
+  let photoMap = {};
 
   function person(m = {}, open = false) {
     const p = { fields: {}, photo: photoField(id('p'), m.photo, () => onchange?.()) };
@@ -123,6 +165,7 @@ export function familyForm(data, { onchange } = {}) {
     F.business_phone = text('business_phone', m.business_phone, { type: 'tel', inputMode: 'tel' });
     const same = el('button', { type: 'button', className: 'link', onclick: () => { F.whatsapp.focus.value = F.mobile.get(); onchange?.(); } }, 'Same as mobile');
     F.whatsapp.wrap.insertBefore(same, F.whatsapp.wrap.querySelector('.err'));
+    const drop = () => { people.splice(people.indexOf(p), 1); p.node.remove(); people.forEach(x => x.retitle()); onchange?.(); };
     p.node = el('details', { className: 'person', open },
       el('summary', {}, p.photo.thumb, title, sub),
       el('div', { className: 'grid' }, p.photo.node, MEMBER_FIELDS.filter(n => !EXTRA.includes(n)).map(n => F[n].wrap)),
@@ -130,8 +173,8 @@ export function familyForm(data, { onchange } = {}) {
       p.makeHead,
       el('button', { type: 'button', className: 'link danger', onclick: () => {
         if (people.length === 1) return alert('A family needs at least one person.');
-        if (!confirm(`Remove ${title.textContent} from this family?`)) return;
-        people.splice(people.indexOf(p), 1); p.node.remove(); people.forEach(x => x.retitle()); onchange?.();
+        if (!F.name.get()) return drop(); // an empty new entry
+        askWhy(title.textContent, {}, why => { removed.push({ ...one(p), ...why }); drop(); drawRemoved(); });
       } }, 'Remove this person'));
     p.node.addEventListener('input', retitle);
     p.retitle = retitle;
@@ -141,6 +184,7 @@ export function familyForm(data, { onchange } = {}) {
     return p;
   }
   (data?.members?.length ? data.members : [{}]).forEach((m, i, all) => person(m, all.length === 1));
+  drawRemoved();
 
   const node = el('div', { className: 'family-form' },
     el('section', {}, el('h2', {}, 'Family and address'), el('div', { className: 'grid' }, FAMILY_FIELDS.map(n => fam[n].wrap))),
@@ -149,13 +193,14 @@ export function familyForm(data, { onchange } = {}) {
       el('button', { type: 'button', className: 'secondary', onclick: () => {
         const p = person({ surname: people[0].fields.surname.get() }, true);
         p.fields.name.focus.focus(); onchange?.();
-      } }, 'Add a family member')));
+      } }, 'Add a family member'), gone));
   node.addEventListener('input', () => onchange?.());
   node.addEventListener('change', () => onchange?.());
 
   const read = () => ({
+    removed: removed.map(m => ({ ...m })),
     family: Object.fromEntries(FAMILY_FIELDS.map(n => [n, fam[n].get()])),
-    members: people.map(p => ({ ...(p.photo.get() && { photo: p.photo.get() }), ...Object.fromEntries(MEMBER_FIELDS.map(n => [n, p.fields[n].wrap.hidden ? '' : p.fields[n].get()])) })),
+    members: people.map(one),
   });
 
   // Shows problems beside the fields and moves to the first one.
@@ -183,5 +228,5 @@ export function familyForm(data, { onchange } = {}) {
     for (const m of d.members) for (const k of ['mobile', 'whatsapp']) m[k] = mobileOf(m[k]) || m[k];
     return d;
   }
-  return { node, read, check, photos: map => people.forEach(p => p.photo.load(map)) };
+  return { node, read, check, photos: map => { photoMap = map; people.forEach(p => p.photo.load(map)); } };
 }

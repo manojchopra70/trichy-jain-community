@@ -85,7 +85,7 @@ $$;
 -- Keeps only known fields, trims them, and refuses nonsense.
 create function _clean(d jsonb) returns jsonb
 language plpgsql stable set search_path = public as $$
-declare m jsonb; ms jsonb := '[]'; f text;
+declare k text; m jsonb; ms jsonb; f text; r jsonb;
 begin
   if d is null or jsonb_typeof(d) <> 'object' or jsonb_typeof(d -> 'members') is distinct from 'array' then
     raise exception 'Details are missing';
@@ -93,34 +93,50 @@ begin
   if jsonb_array_length(d -> 'members') not between 1 and 40 then
     raise exception 'Please enter between 1 and 40 family members';
   end if;
-  for m in select value from jsonb_array_elements(d -> 'members') loop
-    m := _pick(m, array['name','surname','relation','relative_name','gender','marital_status',
-                        'dob','anniversary','parental_family','parental_town','blood_group','blood_donor','mobile','whatsapp','email','education','education_detail',
-                        'occupation','business_name','business_type','business_address','business_phone']);
-    if m ->> 'name' = '' then raise exception 'Every family member needs a name'; end if;
-    foreach f in array array['dob','anniversary'] loop
-      if m ->> f <> '' then
-        if m ->> f !~ '^\d{4}-\d{2}-\d{2}$' or (m ->> f)::date > current_date + 1 then
-          raise exception 'Please check the dates for %', m ->> 'name';
+  r := jsonb_build_object('family', _pick(coalesce(d -> 'family', '{}'), array['sampradaya','gotra','native_place','native_state',
+        'address1','address2','address3','city','pincode','landline','emergency_name','emergency_phone']));
+  foreach k in array array['members','removed'] loop   -- removed: people no longer in the family, with the reason
+    ms := '[]';
+    for m in select value from jsonb_array_elements(case when jsonb_typeof(d -> k) = 'array' then d -> k else '[]' end) loop
+      m := _pick(m, array['name','surname','relation','relative_name','gender','marital_status',
+                          'dob','anniversary','parental_family','parental_town','blood_group','blood_donor','mobile','whatsapp','email','education','education_detail',
+                          'occupation','business_name','business_type','business_address','business_phone']
+        || case when k = 'removed' then array['left_reason','left_date','left_spouse','left_place','left_town','left_note'] else '{}' end);
+      if m ->> 'name' = '' then raise exception 'Every family member needs a name'; end if;
+      foreach f in array array['dob','anniversary'] loop
+        if m ->> f <> '' then
+          if m ->> f !~ '^\d{4}-\d{2}-\d{2}$' or (m ->> f)::date > current_date + 1 then
+            raise exception 'Please check the dates for %', m ->> 'name';
+          end if;
         end if;
+      end loop;
+      -- a year alone, or a month and year, is accepted here
+      if coalesce(m ->> 'left_date', '') <> '' and (m ->> 'left_date' !~ '^\d{4}(-\d{2}(-\d{2})?)?$'
+          or (rpad(m ->> 'left_date', 4) || coalesce(nullif(substr(m ->> 'left_date', 5, 3), ''), '-01') || coalesce(nullif(substr(m ->> 'left_date', 8, 3), ''), '-01'))::date > current_date + 1) then
+        raise exception 'Please check the dates for %', m ->> 'name';
       end if;
+      ms := ms || jsonb_build_array(m);
     end loop;
-    ms := ms || jsonb_build_array(m);
+    if jsonb_array_length(ms) > 60 then raise exception 'Too many people'; end if;
+    if k = 'members' or ms <> '[]' then r := r || jsonb_build_object(k, ms); end if;
   end loop;
-  return jsonb_build_object(
-    'family', _pick(coalesce(d -> 'family', '{}'), array['sampradaya','gotra','native_place','native_state',
-        'address1','address2','address3','city','pincode','landline','emergency_name','emergency_phone']),
-    'members', ms);
+  return r;
 end $$;
 
 -- Cleans the details and stores new photos. A family can only refer to its own photos;
 -- when the office moves a person to another family, the photo is copied there.
 create function _keep(p_id uuid, p_data jsonb, p_office boolean) returns jsonb
 language plpgsql set search_path = public as $$
-declare d jsonb := _clean(p_data); v text; n uuid;
+declare d jsonb; k text; v text; n uuid;
 begin
-  for i in 0 .. jsonb_array_length(d -> 'members') - 1 loop
-    v := p_data #>> array['members', i::text, 'photo'];
+  -- A page opened before "removed" existed does not send it: keep what is there.
+  if not p_data ? 'removed' then
+    p_data := p_data || coalesce((select jsonb_build_object('removed', x) from (select coalesce(pending, data) -> 'removed' x from households where id = p_id) h where x is not null), '{}');
+  end if;
+  d := _clean(p_data);
+  foreach k in array array['members','removed'] loop
+  for i in 0 .. coalesce(jsonb_array_length(d -> k), 0) - 1 loop
+    v := p_data #>> array[k, i::text, 'photo'];
     n := null;
     if v like 'data:%' then
       if length(v) > 100000 or v !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$' then
@@ -136,7 +152,8 @@ begin
         insert into photos (household_id, img) select p_id, img from photos where id::text = v returning id into n;
       end if;
     end if;
-    if n is not null then d := jsonb_set(d, array['members', i::text, 'photo'], to_jsonb(n::text)); end if;
+    if n is not null then d := jsonb_set(d, array[k, i::text, 'photo'], to_jsonb(n::text)); end if;
+  end loop;
   end loop;
   return d;
 end $$;
@@ -149,7 +166,8 @@ $$;
 create function _tidy_photos() returns trigger language plpgsql set search_path = public as $$
 begin
   delete from photos where household_id = new.id and id::text not in (
-    select m ->> 'photo' from jsonb_array_elements(coalesce(new.data -> 'members', '[]') || coalesce(new.pending -> 'members', '[]')) m
+    select m ->> 'photo' from jsonb_array_elements(coalesce(new.data -> 'members', '[]') || coalesce(new.data -> 'removed', '[]')
+      || coalesce(new.pending -> 'members', '[]') || coalesce(new.pending -> 'removed', '[]')) m
     where m ->> 'photo' is not null);
   return null;
 end $$;

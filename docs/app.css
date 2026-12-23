@@ -83,3 +83,4 @@ td.num a { color: #2b46b0; } .phone-only { display: none; } @media (max-width: 6
 .guide { display: block; width: 100%; max-width: 420px; margin: 16px auto; border-radius: 12px; background: var(--soft); } .watch { display: inline-block; margin: 14px 0; color: #2b46b0; font-weight: 600; }
 .wa.plain { background: #fff; color: var(--wa); border-color: var(--wa); } .wa.plain:hover { background: #eef8f2; } .pair { display: flex; flex-wrap: wrap; gap: 8px; } .center { text-align: center; max-width: none; }
 @media (max-width: 640px) { td .pair .wa { flex: 1; width: auto; } }
+.gone h3 { margin: 24px 0 6px; font-size: 1.05rem; } .gone ul { list-style: none; margin: 0; padding: 0; } .gone li { padding: 10px 0; border-bottom: 1px solid var(--line); } .gone .actions { margin: 0; gap: 20px; } .past td { vertical-align: top; }

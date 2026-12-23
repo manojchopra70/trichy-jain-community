@@ -1,5 +1,6 @@
 // Excel <-> family records. Reads the community's old sheet and also the sheets this software exports.
 import { headFirst } from './head.js';
+import { LEFT_FIELDS, partDate } from './past.js';
 export const OPTIONS = {
   sampradaya: ['Murtipujak', 'Sthanakwasi', 'Terapanthi', 'Digambar'],
   native_state: ['Rajasthan', 'Gujarat'],
@@ -266,6 +267,9 @@ export function toWorkbook(XLSX, list, issues) {
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
   add(toRows(list), 'Members');
+  // The heading is "Person", not "Name", so that this sheet is never read back as the list of members.
+  const past = list.flatMap(({ no, data }) => (data.removed ?? []).map(m => [no, m.name, m.surname, m.relative_name, m.gender, showDate(m.dob), ...LEFT_FIELDS.map(k => (k === 'left_date' ? partDate(m[k]) : m[k] ?? ''))]));
+  if (past.length) add([['Family No', 'Person', 'Surname', 'Father / husband / relative', 'Gender', 'Date of Birth', 'Reason', 'Date', 'Married to', 'Place', 'Now living in', 'Note'], ...past], 'No longer in family');
   if (issues) add([['Family No', 'Row in old sheet', 'Name', 'Column', 'Old sheet says', 'Problem'],
     ...issues.map(i => [i.family, i.row, i.name, i.field, i.found, i.problem])], 'Needs checking');
   return wb;

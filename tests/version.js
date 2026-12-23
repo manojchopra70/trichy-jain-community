@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 const docs = new URL('../docs/', import.meta.url);
-const FILES = ['admin.html', 'app.css', 'admin.js', 'dashboard.js', 'people.js', 'form.js', 'photo.js', 'head.js', 'update.js', 'convert.js', 'common.js', 'config.js'];
+const FILES = ['admin.html', 'app.css', 'admin.js', 'dashboard.js', 'people.js', 'form.js', 'photo.js', 'head.js', 'past.js', 'update.js', 'convert.js', 'common.js', 'config.js'];
 export function stamp() {
   const h = createHash('sha256');
   for (const f of FILES) h.update(readFileSync(new URL(f, docs)));

@@ -117,3 +117,19 @@ test('education and business details are kept', async () => {
   const apart = await db.call(ADMIN, 'admin_split', { p_id: two, p_before: h.data, p_moving: [1] });
   const f = (await load()).find(x => x.id === apart).data.family; assert.equal(f.gotra, 'Demo Gotra'); assert.equal(f.emergency_name, '');
 });
+test('a removed person is kept with the reason, but can no longer open the link', async () => {
+  const pic = 'data:image/jpeg;base64,AAAA', two = [{ name: 'Pa', surname: 'Mutha', mobile: '9000000101' }, { name: 'Asha', surname: 'Bora', mobile: '9000000102', photo: pic }];
+  const id = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: { family: {}, members: two } });
+  const get = async () => (await load()).find(x => x.id === id); let h = await get();
+  const [pa, asha] = h.data.members, gone = x => ({ ...asha, left_reason: 'Married and settled elsewhere', left_date: '2019', left_spouse: 'Demo', left_place: 'Jaipur', left_town: 'Pune', ...x });
+  const send = d => db.call(null, 'family_submit', { ...who(h, 'Mutha', '0101'), p_data: { family: {}, ...d } });
+  for (const bad of ['19', '2019-13', '2019-02-31', '2999', "2019'"]) await assert.rejects(send({ members: [pa], removed: [gone({ left_date: bad })] }));
+  for (const ok of ['2019', '2019-02', '2019-02-28', '']) assert.equal((await send({ members: [pa], removed: [gone({ left_date: ok })] })).state, 'ok');
+  assert.equal((await send({ members: [pa], removed: [gone()] })).state, 'ok');
+  h = await get(); await db.call(ADMIN, 'admin_approve', { p_id: id, p_submitted_at: h.submitted_at, p_data: h.pending });
+  h = await get(); assert.equal(h.data.members.length, 1); assert.equal(h.data.removed[0].left_spouse, 'Demo'); assert.equal(h.data.removed[0].left_town, 'Pune');
+  assert.deepEqual(Object.values(await db.call(ADMIN, 'admin_photos', { p_id: id })), [pic], 'the photo stays');
+  assert.equal((await db.call(null, 'family_open', who(h, 'Bora', '0102'))).state, 'wrong');
+  await send({ members: [pa] }); assert.equal((await get()).pending.removed.length, 1, 'an older page does not lose the list');
+  await send({ members: [pa], removed: [] }); assert.equal((await get()).pending.removed, undefined);
+});
