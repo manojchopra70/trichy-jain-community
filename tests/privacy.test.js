@@ -133,3 +133,16 @@ test('a removed person is kept with the reason, but can no longer open the link'
   await send({ members: [pa] }); assert.equal((await get()).pending.removed.length, 1, 'an older page does not lose the list');
   await send({ members: [pa], removed: [] }); assert.equal((await get()).pending.removed, undefined);
 });
+
+test('a family that moved to another city goes to a separate list, keeps its details and link, and can come back', async () => {
+  const id = await db.call(ADMIN, 'admin_save', { p_id: null, p_data: fam('Moved', 'Mehta', '9000000088') });
+  const get = async () => (await load()).find(x => x.id === id), was = await get(), move = (p_moved, who = ADMIN, p_id = id) => db.call(who, 'admin_move', { p_id, p_moved });
+  await assert.rejects(move({ city: 'Pune' }, OUTSIDER), /not an admin/); await assert.rejects(move({ city: 'Pune' }, null), /permission denied/);
+  await assert.rejects(move({ city: ' ' }), /new city/); await assert.rejects(move({ city: 'Pune', date: '2024-13' }), /date/); await assert.rejects(move({ city: 'Pune' }, ADMIN, OUTSIDER), /not found/);
+  await move({ city: ' Pune ', date: '2024-03', note: 'Job', other: 'x' });
+  let h = await get(); assert.deepEqual(h.moved, { city: 'Pune', date: '2024-03', note: 'Job' }); assert.deepEqual(h.data, was.data);
+  const key = { p_token: h.token, p_surname: 'Mehta', p_last4: '0088' }, open = await db.call(null, 'family_open', key);
+  assert.equal(open.state, 'ok'); assert.ok(!('moved' in open)); assert.equal((await db.call(null, 'family_submit', { ...key, p_data: open.data })).state, 'ok');
+  h = await get(); await db.call(ADMIN, 'admin_approve', { p_id: id, p_submitted_at: h.submitted_at, p_data: h.pending }); assert.equal((await get()).moved.city, 'Pune', 'approving does not lose it');
+  await move(null); assert.equal((await get()).moved, null); await db.call(ADMIN, 'admin_delete', { p_id: id });
+});

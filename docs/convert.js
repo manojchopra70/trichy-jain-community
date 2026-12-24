@@ -258,7 +258,7 @@ export function toRows(list) {
     COLUMNS.map(([f]) => f === 'no' ? no : f === 'dob' || f === 'anniversary' ? showDate(m[f]) : FAMILY_FIELDS.includes(f) ? data.family[f] ?? '' : m[f] ?? '')))];
 }
 
-export function toWorkbook(XLSX, list, issues) {
+export function toWorkbook(XLSX, list, issues, moved = []) {
   const wb = XLSX.utils.book_new();
   const add = (rows, name) => {
     const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -266,9 +266,14 @@ export function toWorkbook(XLSX, list, issues) {
     ws['!autofilter'] = { ref: ws['!ref'] };
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
-  add(toRows(list), 'Members');
+  if (list.length || !moved.length) add(toRows(list), 'Members');
+  // "Person", not "Name": a sheet of moved families is never read back as the main list.
+  if (moved.length) {
+    const [head, ...rows] = toRows(moved), by = new Map(moved.map(h => [h.no, h.moved]));
+    add([['Moved to', 'Moved on', 'Note', ...head.map(t => (t === 'Name' ? 'Person' : t))], ...rows.map(r => { const m = by.get(r[0]); return [m.city, partDate(m.date), m.note, ...r]; })], 'Moved families');
+  }
   // The heading is "Person", not "Name", so that this sheet is never read back as the list of members.
-  const past = list.flatMap(({ no, data }) => (data.removed ?? []).map(m => [no, m.name, m.surname, m.relative_name, m.gender, showDate(m.dob), ...LEFT_FIELDS.map(k => (k === 'left_date' ? partDate(m[k]) : m[k] ?? ''))]));
+  const past = [...list, ...moved].flatMap(({ no, data }) => (data.removed ?? []).map(m => [no, m.name, m.surname, m.relative_name, m.gender, showDate(m.dob), ...LEFT_FIELDS.map(k => (k === 'left_date' ? partDate(m[k]) : m[k] ?? ''))]));
   if (past.length) add([['Family No', 'Person', 'Surname', 'Father / husband / relative', 'Gender', 'Date of Birth', 'Reason', 'Date', 'Married to', 'Place', 'Now living in', 'Note'], ...past], 'No longer in family');
   if (issues) add([['Family No', 'Row in old sheet', 'Name', 'Column', 'Old sheet says', 'Problem'],
     ...issues.map(i => [i.family, i.row, i.name, i.field, i.found, i.problem])], 'Needs checking');

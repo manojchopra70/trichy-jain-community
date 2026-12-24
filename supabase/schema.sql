@@ -41,6 +41,7 @@ create table households (
   status text not null default 'new' check (status in ('new','sent','submitted','verified')),
   data jsonb,            -- approved details
   pending jsonb,         -- what the family sent, waiting for approval
+  moved jsonb,           -- {city, date, note} when the family lives in another city: kept on a separate list
   legacy jsonb,          -- original row(s) from the old Excel, seen by admins only
   sent_at timestamptz,
   submitted_at timestamptz,
@@ -336,6 +337,18 @@ language plpgsql security definer set search_path = public as $$
 begin
   perform _require_admin();
   update households set token = replace(gen_random_uuid()::text, '-', ''), fails = 0, locked_until = null where id = p_id;
+end $$;
+
+create function admin_move(p_id uuid, p_moved jsonb) returns void   -- p_moved null = back to the main list
+language plpgsql security definer set search_path = public as $$
+declare c text := left(btrim(p_moved ->> 'city'), 150); d text := coalesce(p_moved ->> 'date', '');
+begin
+  perform _require_admin();
+  if p_moved is not null and coalesce(c, '') = '' then raise exception 'Please write the new city or town.'; end if;
+  if d !~ '^(\d{4}(-(0[1-9]|1[0-2]))?)?$' then raise exception 'The date is not correct.'; end if;
+  update households set moved = case when p_moved is not null then
+    jsonb_build_object('city', c, 'date', d, 'note', left(btrim(coalesce(p_moved ->> 'note', '')), 150)) end where id = p_id;
+  if not found then raise exception 'This family was not found. Reload the page.'; end if;
 end $$;
 
 create function admin_delete(p_id uuid) returns void

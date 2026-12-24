@@ -4,6 +4,7 @@ import { dashboard } from './dashboard.js';
 import { updateAtStart, watchForUpdates } from './update.js';
 import { headFirst } from './head.js';
 import { REASONS, MISTAKE, SEPARATE, describe, details, partDate, pastPeople } from './past.js';
+import { here, askMoved, movedText, movedPage } from './moved.js';
 import { contactOf, contactsOf, readWorkbook, toWorkbook, showDate, LABELS, FAMILY_FIELDS, MEMBER_FIELDS } from './convert.js';
 
 const app = $('#app'), nav = $('#nav');
@@ -60,14 +61,27 @@ async function load() { state = await auth.rpc('admin_load'); }
 async function start() {
   if (!auth.session) return login();
   try { await load(); } catch (e) { auth.logout(); return login(e.status === 403 ? 'Your login works, but it has not been given office access yet.' : e.message); }
-  nav.replaceChildren(button('Dashboard', leave(overview), 'link'), button('Families', leave(list), 'link'), button('Past members', leave(past), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
+  nav.replaceChildren(button('Dashboard', leave(overview), 'link'), button('Families', leave(list), 'link'), button('Moved families', leave(() => moved()), 'link'), button('Past members', leave(past), 'link'), button('Excel', leave(excel), 'link'), button('Settings', leave(settings), 'link'),
     button('Sign out', leave(() => { auth.logout(); location.reload(); }), 'link'));
   overview();
 }
 
+// Moved families are not in the main list, so their replies are announced here.
+function movedReplies() {
+  const n = state.households.filter(h => h.moved && h.status === 'submitted').length;
+  return n > 0 && el('div', { className: 'note' }, el('p', {}, `${n} ${n === 1 ? 'family' : 'families'} who moved to another city sent new details.`), button('Open Moved families', () => moved()));
+}
+
+function moved(message) {
+  home = moved;
+  show(...movedPage(state.households, { open: h => detail(h), send: h => waButton(h, 'Send form link'),
+    excel: hits => XLSX.writeFile(toWorkbook(XLSX, [], undefined, hits.map(asRow)), `trichy-jain-moved-families-${new Date().toLocaleDateString('en-CA')}.xlsx`, { compression: true }) }, message));
+}
+const asRow = h => ({ no: h.ref_no, data: best(h), moved: h.moved });
+
 function overview() {
   home = overview;
-  show(...dashboard(state.households, { openFamilies: s => { filter = s; query = ''; list(); }, openFamily: h => detail(h) }));
+  show(movedReplies(), ...dashboard(here(state.households), { openFamilies: s => { filter = s; query = ''; list(); }, openFamily: h => detail(h) }));
 }
 
 const showNumber = n => n.replace(/^91(\d{5})(\d{5})$/, '$1 $2');
@@ -107,10 +121,10 @@ function videoButton(h) {
 }
 
 // One number: opens WhatsApp at once. Several: asks whom to send it to.
-function waButton(h) {
+function waButton(h, text) {
   const all = contactsOf(best(h));
   if (!all.length) return el('span', { className: 'muted' }, 'No mobile number');
-  const label = h.status === 'new' ? 'Send on WhatsApp' : h.status === 'sent' ? 'Send reminder' : 'WhatsApp';
+  const label = text ?? (h.status === 'new' ? 'Send on WhatsApp' : h.status === 'sent' ? 'Send reminder' : 'WhatsApp');
   return all.length === 1 ? waLink(h, all[0], label) : el('button', { type: 'button', className: 'wa', onclick: () => chooseContact(h, all) }, `${label} (${all.length})`);
 }
 
@@ -131,7 +145,7 @@ function chooseContact(h, all) {
 
 const tabs = el('div', { className: 'tabs', role: 'group', 'aria-label': 'Show' });
 function counts() {
-  const n = s => state.households.filter(h => s === 'all' || h.status === s).length;
+  const n = s => here(state.households).filter(h => s === 'all' || h.status === s).length;
   tabs.replaceChildren(...['all', ...Object.keys(STATUS)].map(s => el('button', { type: 'button', 'aria-pressed': String(filter === s),
     onclick: () => { filter = s; counts(); rows(); } }, s === 'all' ? 'All families' : STATUS[s], el('b', {}, String(n(s))))));
 }
@@ -140,7 +154,7 @@ const body = el('tbody');
 const empty = el('p', { className: 'muted', hidden: true });
 function rows() {
   const q = query.toLowerCase();
-  const hits = state.households.filter(h => (filter === 'all' || h.status === filter) && (!q || h.search.includes(q)));
+  const hits = here(state.households).filter(h => (filter === 'all' || h.status === filter) && (!q || h.search.includes(q)));
   body.replaceChildren(...hits.map(h => {
     const d = best(h), c = contactOf(d);
     return el('tr', {},
@@ -151,7 +165,7 @@ function rows() {
       el('td', {}, h.status === 'submitted' ? button('Review', () => detail(h), 'secondary small') : el('div', { className: 'pair', 'data-pair': h.id }, waButton(h), h.status === 'sent' && videoButton(h))));
   }));
   empty.hidden = hits.length > 0;
-  empty.textContent = state.households.length ? 'No family matches.' : 'No families yet. Open Excel above to bring in your old sheet, or add a family.';
+  empty.textContent = here(state.households).length ? 'No family matches.' : 'No families yet. Open Excel above to bring in your old sheet, or add a family.';
 }
 
 function list() {
@@ -162,7 +176,7 @@ function list() {
   }
   counts(); rows();
   show(el('div', { className: 'head' }, el('h1', {}, 'Families'), button('Add a family', () => detail(null))),
-    tabs,
+    movedReplies(), tabs,
     el('input', { type: 'search', className: 'search', value: query, placeholder: 'Search name, mobile, area, native place or blood group', 'aria-label': 'Search families', oninput: e => { query = e.target.value; rows(); } }),
     el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Ref', 'Family', 'WhatsApp / mobile', 'Status', ''].map(t => el('th', { scope: 'col' }, t)))), body)), empty);
 }
@@ -226,6 +240,23 @@ function splitter(h) {
     h.data.members.map((m, i) => el('label', { className: 'consent', htmlFor: `move${i}` }, boxes[i], el('span', {}, fullName(m)))), el('div', {}, go));
 }
 
+// Puts the family on the separate list of moved families, or back on the main list.
+function whereabouts(h) {
+  const name = fullName(best(h).members[0]);
+  const ask = () => (dirty ? alert('Save your other changes first.') : askMoved(name, h.moved, async m => {
+    await auth.rpc('admin_move', { p_id: h.id, p_moved: m }); await load();
+    moved(`${name} (${refText(h.ref_no)}) is now under Moved families.`);
+  }));
+  if (!h.moved) return el('div', {}, button('This family has moved to another city', ask, 'link'));
+  const back = button('Bring back to the main list', () => run(back, async () => {
+    if (dirty) throw new Error('Save your other changes first.');
+    if (!confirm(`Bring ${name} back to the main list?`)) return;
+    await auth.rpc('admin_move', { p_id: h.id, p_moved: null }); await load();
+    detail(state.households.find(x => x.id === h.id), 'This family is on the main list again.');
+  }));
+  return el('div', { className: 'note' }, el('p', {}, el('strong', {}, movedText(h.moved))), el('div', { className: 'pair' }, button('Change', ask), el('div', {}, back)));
+}
+
 function detail(h, message) {
   const f = familyForm(h ? h.pending ?? h.data : null, { onchange: () => { dirty = true; } });
   if (h && [h.data, h.pending].some(d => d?.members.some(m => m.photo))) auth.rpc('admin_photos', { p_id: h.id }).then(f.photos, () => f.photos({}));
@@ -235,6 +266,7 @@ function detail(h, message) {
     const link = linkFor(h.token);
     const cp = button('Copy link', () => copy(link, cp));
     parts.push(el('div', { className: 'actions' }, el('span', { className: `status ${h.status}`, 'data-status': h.id }, STATUS[h.status]), waButton(h), videoButton(h), cp));
+    parts.push(whereabouts(h));
   }
   if (h?.pending) {
     const dup = duplicates(h);
@@ -298,7 +330,7 @@ function excel() {
   const down = button('Download all families as Excel', () => run(down, async () => {
     await load();
     const today = new Date().toLocaleDateString('en-CA');
-    XLSX.writeFile(toWorkbook(XLSX, state.households.filter(h => h.data).map(h => ({ no: h.ref_no, data: h.data }))), `trichy-jain-families-${today}.xlsx`, { compression: true });
+    XLSX.writeFile(toWorkbook(XLSX, here(state.households).filter(h => h.data).map(asRow), undefined, state.households.filter(h => h.moved && h.data).map(asRow)), `trichy-jain-families-${today}.xlsx`, { compression: true });
   }));
   const file = el('input', { type: 'file', id: 'file', accept: '.xlsx,.xls,.csv', onchange: async () => {
     if (!file.files[0]) return;
@@ -306,7 +338,7 @@ function excel() {
     catch (e) { out.replaceChildren(el('p', { className: 'err', role: 'alert' }, e.message)); }
   } });
   show(el('h1', {}, 'Excel'),
-    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included. Past members are on a second sheet. Photos are not part of the Excel file.'), down),
+    el('section', {}, el('h2', {}, 'Download'), el('p', {}, 'One row for each person. Only approved details are included. Moved families and past members are on their own sheets. Photos are not part of the Excel file.'), down),
     el('section', {}, el('h2', {}, 'Bring in a sheet'),
       el('p', {}, 'Needs one row for each person, with a family number in the first column. Your old sheet already has this.'),
       state.households.length > 0 && el('p', { className: 'note' }, `${state.households.length} families are already here. Importing adds new families; it does not update existing ones.`),
